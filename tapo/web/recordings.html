@@ -1,0 +1,613 @@
+<!doctype html>
+<html lang="en" data-theme="__THEME__">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Recordings - Tapo Cameras</title>
+<link rel="icon" href="/favicon.ico">
+<style>
+__THEME_CSS__
+  body { height:100dvh; display:flex; flex-direction:column; overflow:hidden; }
+  main { flex:1; min-height:0; display:grid; grid-template-columns:minmax(0,1fr) 268px; gap:4px; padding:0 4px 4px; }
+  #player { min-width:0; min-height:0; display:flex; flex-direction:column; background:var(--bg); }
+  #stage { flex:1; min-height:120px; background:#000; border-radius:6px; overflow:hidden; position:relative; }
+  #video { display:block; position:absolute; inset:0; width:100%; height:100%; object-fit:contain; cursor:pointer; }
+  #emptyVideo { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; padding:20px; text-align:center; pointer-events:none; background:#0b0c0eb3; color:#c4c8cf; }
+  /* messages sit over the picture, so one appearing never moves the controls */
+  #messages { position:absolute; left:12px; right:12px; bottom:12px; display:flex; flex-direction:column; align-items:center; gap:6px; pointer-events:none; }
+  #messages > * { max-width:100%; padding:7px 13px; border-radius:9px; background:var(--chip); color:var(--text); pointer-events:auto; }
+  #messages > :empty { display:none; } #messages > .error { color:var(--err); }
+  #gap { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:8px; }
+  .transport { display:flex; align-items:center; gap:4px; padding:6px 4px 4px; }
+  .transport select { border-color:transparent; background:transparent; color:var(--dim); } .transport select:hover { background:var(--raised); }
+  #timestamp { margin-left:8px; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  #clipMeta { flex:1; min-width:0; margin-left:8px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .timeline { position:relative; height:44px; margin:0 4px; background:var(--panel); border-radius:6px; overflow:hidden; flex:none; }
+  #intervals { position:absolute; inset:6px 0; pointer-events:none; }
+  .interval { position:absolute; top:0; bottom:0; min-width:2px; background:var(--none); } .interval.none { top:75%; min-width:0; }
+  .interval.motion { background:var(--motion); } .interval.person { background:var(--person); } .interval.pet { background:var(--pet); }
+  #cursor { position:absolute; top:0; bottom:0; width:2px; background:var(--text); pointer-events:none; transform:translateX(-1px); }
+  #scrub { position:absolute; inset:0; width:100%; height:100%; margin:0; padding:0; opacity:.01; cursor:ew-resize; touch-action:pan-y; }
+  .timeline:has(:focus-visible) { outline:2px solid var(--text); outline-offset:2px; }
+  #ticks { display:flex; justify-content:space-between; padding:3px 6px 0; font-size:12px; color:var(--dim); font-variant-numeric:tabular-nums; }
+  aside { display:flex; flex-direction:column; min-height:0; padding:4px 0 0 8px; }
+  aside h2 { font-size:13px; font-weight:500; color:var(--dim); }
+  #events { list-style:none; padding:0; margin:6px 0 0; overflow:auto; }
+  #events button { width:100%; justify-content:flex-start; background:transparent; padding:0 8px 0 4px; gap:9px; min-height:36px; }
+  #events button:hover,#events button[aria-current=true] { background:var(--raised); filter:none; }
+  #events button > :last-child { margin-left:auto; }
+  .legend { display:flex; flex-wrap:wrap; gap:4px 12px; margin-top:auto; padding:10px 4px 6px; } .legend span { display:flex; align-items:center; gap:6px; }
+  .day-nav { display:flex; align-items:center; }
+  .calendar { display:grid; grid-template-columns:repeat(7,1fr); gap:2px; margin:6px 0 10px; }
+  .weekday { text-align:center; color:var(--dim); font-size:12px; padding:4px 0; }
+  .day { padding:0; min-height:36px; position:relative; background:transparent; color:var(--dim); font-variant-numeric:tabular-nums; }
+  .day.recorded { color:var(--text); font-weight:600; } .day.recorded::after { content:""; position:absolute; width:4px; height:4px; border-radius:50%; background:currentColor; bottom:4px; left:calc(50% - 2px); }
+  .day:hover { background:var(--raised); } .day.today { box-shadow:inset 0 0 0 1px var(--dim); } .day.selected { background:var(--text); color:var(--bg); }
+  .inline { display:flex; align-items:center; gap:8px; } .inline > :is(input,label) { flex:1; }
+  #settings input[type=number] { width:96px; } #storage { overflow-wrap:anywhere; } progress { width:100%; height:6px; accent-color:var(--text); }
+  #settings p,#settingsStatus { margin:8px 0; }
+  @media(max-width:850px) {
+    body { height:auto; min-height:100dvh; overflow:auto; } .topbar { height:auto; flex-wrap:wrap; padding:6px 8px; }
+    main { display:block; } #stage { flex:none; aspect-ratio:16/9; } #clipMeta { display:none; } .transport { flex-wrap:wrap; }
+    #ticks span:is(:nth-child(2),:nth-child(4)) { display:none; } aside { max-height:50vh; }
+  }
+</style>
+</head>
+<body>
+__ICONS__
+<header class="topbar">
+  <h1 class="sr">Recordings</h1>
+  __NAV__
+  <select id="camera" aria-label="Camera" disabled><option>Loading cameras…</option></select>
+  <div class="day-nav">
+    <button id="prevDay" class="quiet square" title="Previous day with recordings" aria-label="Previous day with recordings"><svg class="i" aria-hidden="true"><use href="#i-left"/></svg></button>
+    <details class="menu"><summary><svg class="i" aria-hidden="true"><use href="#i-calendar"/></svg><span id="dateLabel">Choose a day</span></summary>
+      <div class="pop" style="left:0;right:auto">
+        <div class="row" style="min-height:32px"><button id="prevMonth" class="quiet square" aria-label="Previous month"><svg class="i" aria-hidden="true"><use href="#i-left"/></svg></button><span id="monthLabel"></span><button id="nextMonth" class="quiet square" aria-label="Next month"><svg class="i" aria-hidden="true"><use href="#i-right"/></svg></button></div>
+        <div id="calendar" class="calendar" aria-label="Recording calendar"></div>
+        <div class="stackline"><div class="inline"><input id="date" type="date" aria-label="Date" required><button id="today">Today</button></div>
+        <div class="inline"><input id="exact" type="text" aria-label="Time" placeholder="Time, like 4:30 PM" pattern="(?:0?[1-9]|1[0-2]):[0-5][0-9](?::[0-5][0-9])? [AaPp][Mm]" title="Enter a local time such as 4:30 PM or 4:30:15 PM" required spellcheck="false"><button id="go">Go to time</button></div></div>
+      </div>
+    </details>
+    <button id="nextDay" class="quiet square" title="Next day with recordings" aria-label="Next day with recordings"><svg class="i" aria-hidden="true"><use href="#i-right"/></svg></button>
+  </div>
+  <span class="grow"></span>
+  <button id="refresh" class="quiet">Refresh</button>
+  <details class="menu" id="settingsDetails"><summary class="square" aria-label="Recording settings" title="Recording settings"><svg class="i" aria-hidden="true"><use href="#i-settings"/></svg></summary>
+    <div class="pop">
+      <h2>Recording and storage</h2>
+      <form id="settings">
+        <label class="row"><span>Record<br><span class="dim small">For every camera, as each one is set on Live</span></span><input class="switch" id="enabled" type="checkbox"></label>
+        <label class="row" for="maxGB">Use at most, GB<input id="maxGB" type="number" min="0.001" step="any" required></label>
+        <label class="row" for="reserveGB">Always leave free, GB<input id="reserveGB" type="number" min="0" step="any" required></label>
+        <p class="dim small">When space runs out, the oldest recordings are deleted first.</p>
+        <button id="saveSettings" class="primary" type="submit" style="width:100%">Save</button>
+      </form>
+      <p id="settingsStatus" role="status" class="small"></p>
+      <progress id="usage" max="100" value="0" aria-label="Storage used"></progress>
+      <p id="storage" class="dim small"></p><p id="recordingPolicy" class="dim small"></p>
+      <label class="row"><span>Play a converted copy<br><span class="dim small">Only if a video will not play. The original is kept.</span></span><input class="switch" id="compatible" type="checkbox"></label>
+    </div>
+  </details>
+</header>
+<main>
+<section id="player" aria-label="Recording playback">
+  <div id="stage"><video id="video" playsinline preload="metadata" aria-label="Recorded camera video"></video><div id="emptyVideo">Select a recording on the timeline.</div>
+    <div id="messages">
+      <p id="jump" role="status" hidden></p><p id="playbackStatus" role="status" aria-live="polite"></p><p id="notice" role="status" aria-live="polite"></p>
+      <button id="retry" hidden>Try again</button>
+      <div id="gap" hidden><span id="gapText"></span><button id="nearestPrevious">Earlier recording</button><button id="nearestNext">Later recording</button></div>
+    </div>
+  </div>
+  <div class="transport">
+    <button id="previousEvent" class="quiet square" title="Previous event" aria-label="Previous event"><svg class="i" aria-hidden="true"><use href="#i-previous"/></svg></button>
+    <button id="play" class="square" disabled></button>
+    <button id="nextEvent" class="quiet square" title="Next event" aria-label="Next event"><svg class="i" aria-hidden="true"><use href="#i-next"/></svg></button>
+    <output id="timestamp"></output><span id="clipMeta" class="dim small"></span>
+    <button id="earlier" class="quiet square" title="Move timeline earlier" aria-label="Move timeline earlier"><svg class="i" aria-hidden="true"><use href="#i-left"/></svg></button>
+    <select id="zoom" aria-label="Timeline shows"><option value="0">Whole day</option><option value="21600">6 hours</option><option value="3600">1 hour</option><option value="900">15 minutes</option><option value="60">1 minute</option><option id="customZoom" value="" hidden>Custom</option></select>
+    <button id="later" class="quiet square" title="Move timeline later" aria-label="Move timeline later"><svg class="i" aria-hidden="true"><use href="#i-right"/></svg></button>
+    <select id="speed" aria-label="Playback speed"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option><option value="4">4×</option></select>
+    <a id="downloadOriginal" class="button quiet square" hidden download title="Download this video" aria-label="Download this video"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg></a>
+    <button id="fullscreen" class="quiet square" title="Full screen" aria-label="Full screen"><svg class="i" aria-hidden="true"><use href="#i-fullscreen"/></svg></button>
+  </div>
+  <div class="timeline"><div id="intervals" role="img" aria-label="Saved coverage by detection category"></div><div id="cursor"></div><input id="scrub" type="range" min="0" max="1" step="1" value="0" aria-label="Recording timeline position"></div>
+  <div id="ticks"></div>
+</section>
+<aside aria-label="Events"><h2 id="eventSummary">Events</h2><ol id="events"></ol>
+  <div class="legend dim small"><span><i class="kind person"></i>Person</span><span><i class="kind pet"></i>Dog or cat</span><span><i class="kind motion"></i>Movement</span><span><i class="kind"></i>Recorded</span></div></aside>
+</main>
+<noscript><p style="padding:16px">The recordings timeline requires JavaScript.</p></noscript>
+<script>__SHARED_JS__</script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const video = $('video');
+const showPlay = playing => setIcon($('play'), playing ? 'pause' : 'play', playing ? 'Pause' : 'Play');
+function remembered() { try { const value=JSON.parse(localStorage.getItem('tapo.recordings') || '{}'); return value && typeof value==='object' && !Array.isArray(value) ? value : {}; } catch { return {}; } }
+const saved = remembered();
+const state = { camera:typeof saved.camera === 'string' ? saved.camera : '', date:'', cursor:Date.now()/1000,
+  days:[], cameras:[], clips:[], segments:[], events:[], settings:null, storage:null, month:new Date(), zoom:Number(saved.zoom)||0,
+  lo:0, hi:1, viewStart:null, viewDate:'', selectionVersion:0, loadVersion:0, playVersion:0, loadController:null, mediaController:null,
+  active:null, playing:false, pending:false, scrubbing:false, scrubWasPlaying:false, recovered:false, ready:false };
+function dateKey(value) {
+  const d = value instanceof Date ? value : new Date(value*1000);
+  return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+}
+function parseDay(key) { const [y,m,d] = key.split('-').map(Number); return new Date(y,m-1,d); }
+function validDay(key) { return typeof key === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(key) && dateKey(parseDay(key)) === key; }
+function bounds(key) { const a=parseDay(key), b=new Date(a.getFullYear(),a.getMonth(),a.getDate()+1); return [a.getTime()/1000,b.getTime()/1000]; }
+function clock(epoch, seconds=true) { return new Date(epoch*1000).toLocaleTimeString('en-US', {hour:'numeric',minute:'2-digit',...(seconds ? {second:'2-digit'} : {}),hour12:true}); }
+function fullTime(epoch) { return new Date(epoch*1000).toLocaleDateString([], {year:'numeric',month:'short',day:'numeric'})+' · '+clock(epoch); }
+function duration(n) {
+  n=Math.max(0,n);
+  if(n>0 && n<1) return Number(n.toPrecision(2))+'s';
+  n=Math.round(n);
+  if(n>=3600) return Math.floor(n/3600)+'h '+Math.floor(n%3600/60)+'m '+n%60+'s';
+  return n>=60 ? Math.floor(n/60)+'m '+n%60+'s' : n+'s';
+}
+function remember() { try { localStorage.setItem('tapo.recordings',JSON.stringify({camera:state.camera,zoom:state.zoom,speed:$('speed').value,compatible:$('compatible').checked})); } catch { /* Storage can be unavailable; keep this session's preferences in memory. */ } }
+function notice(text,error=false) { $('notice').textContent=text; $('notice').classList.toggle('error',error); }
+function playback(text,error=false) { $('playbackStatus').textContent=text; $('playbackStatus').classList.toggle('error',error); }
+async function api(path,options={}) {
+  const response=await fetch(path,{cache:'no-store',...options});
+  const type=response.headers.get('content-type')||'';
+  const body=type.includes('json') ? await response.json() : null;
+  if (!response.ok) { const error=new Error(body?.error||'Request failed (HTTP '+response.status+').'); error.status=response.status; error.body=body; throw error; }
+  if (!body) throw new Error('The recordings server returned an unexpected response.');
+  return {body,status:response.status};
+}
+function cancelled(error) { return error?.name === 'AbortError'; }
+function delay(ms,signal) { return new Promise((resolve,reject)=> { const cancel=()=> {clearTimeout(timer); reject(new DOMException('Cancelled','AbortError'));}; const timer=setTimeout(()=> {signal.removeEventListener('abort',cancel); resolve();},ms); signal.addEventListener('abort',cancel,{once:true}); if(signal.aborted) cancel(); }); }
+function invalidateMedia() {
+  ++state.playVersion; state.mediaController?.abort(); state.mediaController=null;
+  state.active=null; state.pending=false; state.playing=false;
+  video.onloadedmetadata=video.onerror=video.onended=video.ontimeupdate=video.onplay=video.onpause=null;
+  video.pause(); video.removeAttribute('src'); video.load();
+  $('play').disabled=true; showPlay(false); $('retry').hidden=true; $('emptyVideo').hidden=false; $('clipMeta').textContent='';
+  $('downloadOriginal').hidden=true; $('downloadOriginal').removeAttribute('href');
+}
+const kindLabel = kind => ({none:'Recorded', motion:'Movement', person:'Person', pet:'Dog or cat'})[kind];
+function segmentLabel(segment) {
+  if (!segment) return 'No footage';
+  if (segment.kind !== 'none') return kindLabel(segment.kind);
+  return segment.classified ? 'Recorded, nothing noticed' : 'Recorded, not checked for people, pets or movement';
+}
+function segmentAt(epoch) { return state.segments.find(s=>s.start<=epoch && epoch<s.end) || null; }
+function at(epoch) { return state.clips.find(c=>c.start<=epoch && epoch<c.end) || null; }
+function eventAt(epoch) { return state.events.findIndex(e=>e.start<=epoch && epoch<e.end); }
+function setMonth(key) { const d=parseDay(key); state.month=new Date(d.getFullYear(),d.getMonth(),1); }
+function renderCalendar() {
+  $('dateLabel').textContent=state.date===dateKey(new Date())?'Today':parseDay(state.date).toLocaleDateString([],{weekday:'short',month:'short',day:'numeric'});
+  $('monthLabel').textContent=state.month.toLocaleDateString([],{month:'long',year:'numeric'});
+  const box=$('calendar'); box.replaceChildren();
+  const labels=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+  for(const label of labels) { const cell=document.createElement('span'); cell.className='weekday'; cell.textContent=label; box.append(cell); }
+  const first=new Date(state.month.getFullYear(),state.month.getMonth(),1), last=new Date(first.getFullYear(),first.getMonth()+1,0).getDate();
+  for(let i=0;i<first.getDay();i++) box.append(document.createElement('span'));
+  const recorded=new Set(state.days), today=dateKey(new Date());
+  for(let day=1;day<=last;day++) {
+    const d=new Date(first.getFullYear(),first.getMonth(),day), key=dateKey(d), button=document.createElement('button');
+    button.type='button'; button.className='day'; button.textContent=day;
+    button.classList.toggle('recorded',recorded.has(key)); button.classList.toggle('today',key===today); button.classList.toggle('selected',key===state.date);
+    button.setAttribute('aria-label',d.toLocaleDateString([],{weekday:'long',year:'numeric',month:'long',day:'numeric'})+(recorded.has(key)?', recordings available':', no saved recordings'));
+    button.setAttribute('aria-pressed',String(key===state.date)); button.onclick=()=>changeDay(key); box.append(button);
+  }
+  $('date').value=state.date;
+  $('prevDay').disabled=!state.days.some(d=>d<state.date); $('nextDay').disabled=!state.days.some(d=>d>state.date);
+}
+function renderCameras() {
+  const select=$('camera'); select.replaceChildren();
+  for(const c of state.cameras) { const option=document.createElement('option'); option.value=c.id; option.textContent=c.name||c.id; select.append(option); }
+  if(!state.cameras.length) { const option=document.createElement('option'); option.textContent='No cameras available'; select.append(option); }
+  select.value=state.camera; select.disabled=!state.cameras.length;
+}
+function renderSettings(fill=false) {
+  const s=state.settings || {}, storage=state.storage || {};
+  if(fill && document.activeElement?.closest('#settings') == null) { $('enabled').checked=s.enabled!==false; $('maxGB').value=s.max_gb??100; $('reserveGB').value=s.reserve_gb??5; }
+  const mode=s.camera_modes?.[state.camera], camera=state.cameras.find(c=>c.id===state.camera);
+  $('recordingPolicy').textContent=s.enabled===false?'Recording is off for every camera. Earlier video stays available.'
+    :(camera?.name||'This camera')+' '+(({always:'records all the time',
+      motion:'records when something moves, from '+(s.pre_seconds??5)+' s before to '+(s.post_seconds??10)+' s after',off:'does not record'})[mode]||'has no recording setting')+'.';
+  const used=Number(storage.used_bytes??storage.bytes??storage.total_bytes??0), max=Number(storage.max_bytes??((s.max_gb??100)*1e9));
+  $('storage').textContent=(used/1e9).toFixed(2)+' GB / '+(max/1e9).toFixed(2)+' GB used';
+  $('usage').value=max>0?Math.min(100,used/max*100):0;
+  if(Number.isFinite(storage.free_bytes)) $('storage').textContent+=' · '+(storage.free_bytes/1e9).toFixed(2)+' GB disk free';
+  if(Number.isFinite(storage.proxy_bytes)) $('storage').textContent+=' · '+(storage.proxy_bytes/1e9).toFixed(2)+' GB of converted copies';
+  if(storage.blocked) $('storage').textContent+=' · Recording is stopped: no space left';
+  const errors=storage.errors;
+  if(errors && (Array.isArray(errors)?errors.length:typeof errors==='object'?Object.keys(errors).length:!!errors)) {
+    $('storage').textContent+=' · Storage warning: '+(Array.isArray(errors)?errors.map(e=>typeof e==='string'?e:(e.error||e.message||'file operation failed')).join('; '):typeof errors==='string'?errors:JSON.stringify(errors));
+  }
+}
+function windowBounds() {
+  const [a,b]=bounds(state.date), span=state.zoom?Math.min(state.zoom,b-a):b-a;
+  const lo=Math.max(a,Math.min(state.viewStart??state.cursor-span/2,b-span)); return [lo,lo+span];
+}
+function renderTimeline() {
+  if(state.viewDate!==state.date) {state.viewDate=state.date; state.viewStart=null;}
+  [state.lo,state.hi]=windowBounds();
+  const custom=$('customZoom'); custom.hidden=[0,21600,3600,900,60].includes(state.zoom);
+  if(!custom.hidden) {custom.value=String(state.zoom); custom.textContent=duration(state.zoom)+' window';}
+  $('zoom').value=String(state.zoom); $('scrub').min=String(state.lo); $('scrub').max=String(state.hi-0.001);
+  const box=$('intervals'); box.replaceChildren();
+  for(const segment of state.segments) {
+    const a=Math.max(state.lo,segment.start), b=Math.min(state.hi,segment.end); if(b<=a) continue;
+    const node=document.createElement('span'); node.className='interval '+segment.kind;
+    node.dataset.classified=String(segment.classified); node.title=clock(a)+' – '+clock(b)+': '+segmentLabel(segment);
+    node.style.left=((a-state.lo)/(state.hi-state.lo)*100)+'%'; node.style.width=((b-a)/(state.hi-state.lo)*100)+'%'; box.append(node);
+  }
+  const ticks=$('ticks'); ticks.replaceChildren();
+  for(let i=0;i<=4;i++) { const epoch=state.lo+(state.hi-state.lo)*i/4, node=document.createElement('span'); node.textContent=clock(epoch,state.hi-state.lo<=900); ticks.append(node); }
+  $('earlier').disabled=state.cursor<=bounds(state.date)[0]; $('later').disabled=state.cursor>=bounds(state.date)[1]-1;
+  renderCursor();
+}
+function renderCursor() {
+  $('timestamp').textContent=fullTime(state.cursor);
+  $('cursor').hidden=state.cursor<state.lo || state.cursor>=state.hi;
+  $('cursor').style.left=Math.max(0,Math.min(100,(state.cursor-state.lo)/(state.hi-state.lo)*100))+'%';
+  if(!state.scrubbing) $('scrub').value=String(state.cursor);
+  const description=fullTime(state.cursor)+', '+(at(state.cursor)?segmentLabel(segmentAt(state.cursor)):'No footage');
+  $('scrub').setAttribute('aria-valuetext',description); $('scrub').title=description;
+  const gap=!at(state.cursor); $('gap').hidden=!gap;
+  $('gapText').textContent=state.clips.length?'Nothing recorded at '+clock(state.cursor):'Nothing recorded on this day';
+  $('nearestPrevious').disabled=!state.clips.some(c=>c.start<state.cursor)&&!state.days.some(d=>d<state.date);
+  $('nearestNext').disabled=!state.clips.some(c=>c.end>state.cursor)&&!state.days.some(d=>d>state.date);
+  const current=eventAt(state.cursor);
+  for(const node of $('events').querySelectorAll('li[data-index]')) node.firstElementChild.setAttribute('aria-current',String(Number(node.dataset.index)===current));
+  $('previousEvent').disabled=!(current>0 || (current<0&&state.events.some(e=>e.start<state.cursor)) || state.days.some(d=>d<state.date));
+  $('nextEvent').disabled=!(current>=0&&current<state.events.length-1 || current<0&&state.events.some(e=>e.start>state.cursor) || state.days.some(d=>d>state.date));
+}
+function renderEvents() {
+  $('eventSummary').textContent=state.events.length+' event'+(state.events.length===1?'':'s')+', '+duration(state.clips.reduce((total,clip)=>total+(clip.duration||clip.end-clip.start),0))+' recorded';
+  const list=$('events'); list.replaceChildren();
+  state.events.forEach((e,index)=> {
+    const item=document.createElement('li'), button=document.createElement('button'), dot=document.createElement('span'), time=document.createElement('span'), info=document.createElement('span');
+    item.dataset.index=index; dot.className='kind '+e.kind; time.textContent=kindLabel(e.kind); info.textContent=clock(e.start); info.className='dim num';
+    button.title=clock(e.start)+' – '+clock(e.end)+' ('+duration(e.end-e.start)+')';
+    button.append(dot,time,info); button.onclick=()=>seek(e.start,true); item.append(button); list.append(item);
+  });
+  if(!state.events.length) { const item=document.createElement('li'); item.className='dim small'; item.textContent=state.clips.length?'Nothing was noticed on this day. The recorded video is still on the timeline.':'No events on this day.'; list.append(item); }
+}
+async function loadDay({initial=false,select=true,recover=false,clipId=null}={}) {
+  ++state.selectionVersion;
+  const version=++state.loadVersion; state.loadController?.abort(); const controller=new AbortController(); state.loadController=controller;
+  invalidateMedia(); state.ready=false; state.clips=[]; state.segments=[]; state.events=[]; renderEvents(); renderTimeline();
+  $('emptyVideo').textContent='Loading recordings…'; playback('Loading recordings…'); notice(''); $('refresh').disabled=true;
+  try {
+    const [start,end]=bounds(state.date);
+    const query=new URLSearchParams({camera:state.camera,start:String(start),end:String(end),timezone:Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC'});
+    const {body}=await api('/api/recordings/timeline?'+query,{signal:controller.signal});
+    if(version!==state.loadVersion) return false;
+    state.cameras=Array.isArray(body.cameras)?body.cameras:[];
+    if(!state.cameras.some(c=>c.id===state.camera) && state.cameras.length) { state.camera=state.cameras[0].id; renderCameras(); return await loadDay({initial,select,recover}); }
+    state.days=Array.isArray(body.days)?body.days.filter(validDay).sort():[];
+    state.clips=(Array.isArray(body.clips)?body.clips:[]).filter(c=>Number.isFinite(c.start)&&Number.isFinite(c.end)&&c.end>c.start).sort((a,b)=>a.start-b.start);
+    state.segments=(Array.isArray(body.segments)?body.segments:[]).filter(s=>Number.isFinite(s.start)&&Number.isFinite(s.end)&&s.end>s.start&&['none','motion','person','pet'].includes(s.kind)).sort((a,b)=>a.start-b.start);
+    state.events=(Array.isArray(body.events)?body.events:[]).filter(e=>Number.isFinite(e.start)&&Number.isFinite(e.end)&&e.end>e.start&&['motion','person','pet'].includes(e.kind)&&Array.isArray(e.clips)).sort((a,b)=>a.start-b.start);
+    state.settings=body.settings; state.storage=body.storage;
+    if(initial && state.days.length && state.date!==state.days.at(-1)) {
+      state.date=state.days.at(-1); state.cursor=bounds(state.date)[0]; state.viewStart=null;
+      setMonth(state.date); return await loadDay({initial:true,select,recover});
+    }
+    if(initial && state.clips.length) {
+      const newest=state.clips.reduce((latest,clip)=>clip.end>latest.end
+        || clip.end===latest.end&&clip.start>latest.start ? clip : latest);
+      state.cursor=newest.start; clipId=newest.id; state.viewStart=null;
+      const firstDay=dateKey(newest.start);
+      if(firstDay!==state.date) {
+        state.date=firstDay; setMonth(firstDay);
+        return await loadDay({select,recover,clipId});
+      }
+    }
+    renderCameras(); renderCalendar(); renderSettings(true); renderEvents(); renderTimeline(); state.ready=true; remember();
+    notice(state.cameras.length?'':'No recording cameras found. Configure cameras to start recording.');
+    if(select) await seek(state.cursor,false,{recover,clipId});
+    return version===state.loadVersion;
+  } catch(error) {
+    if(!cancelled(error) && version===state.loadVersion) { notice(error.message,true); playback('Could not load recordings.',true); $('emptyVideo').textContent='Recordings unavailable. Use Refresh to retry.'; }
+    return false;
+  } finally { if(version===state.loadVersion) $('refresh').disabled=false; }
+}
+async function changeDay(key) {
+  if(!validDay(key)) return;
+  const old=new Date(state.cursor*1000), d=parseDay(key); d.setHours(old.getHours(),old.getMinutes(),old.getSeconds(),0);
+  state.date=key; state.cursor=d.getTime()/1000; setMonth(key); $('jump').hidden=true; await loadDay();
+}
+function validMediaURL(value) { const url=new URL(value,location.href); if(url.origin!==location.origin || !/^\/api\/recordings\/clip\/[^/]+\/video$/.test(url.pathname)) throw new Error('The server returned an invalid recording URL.'); return url.href; }
+function mediaMatches(token,url) { return token===state.playVersion && video.currentSrc===url; }
+async function recoverDeleted(token,autoplay) {
+  if(token!==state.playVersion) return;
+  if(state.recovered) { state.playing=false; playback('This recording is no longer available. Refresh or choose nearby footage.',true); $('retry').hidden=false; return; }
+  state.recovered=true; const camera=state.camera, cursor=state.cursor;
+  playback('Recording may have expired from storage. Refreshing the timeline…');
+  const loaded=await loadDay({select:false,recover:true});
+  if(!loaded || state.camera!==camera || state.cursor!==cursor) return;
+  const clip=at(cursor);
+  if(clip) await seek(cursor,autoplay,{recover:true});
+  else { await seek(cursor,false,{recover:true}); notice('The selected recording was deleted from storage. Choose nearby footage.'); }
+}
+async function seek(epoch,autoplay=false,{recover=false,clipId=null}={}) {
+  if(!Number.isFinite(epoch) || !state.ready) return;
+  ++state.selectionVersion;
+  const [a,b]=bounds(state.date); state.cursor=Math.max(a,Math.min(b-0.001,epoch));
+  const clip=state.clips.find(c=>c.id===clipId&&c.start<=state.cursor&&state.cursor<c.end) || at(state.cursor);
+  if(state.cursor<state.lo || state.cursor>=state.hi) state.viewStart=null;
+  renderTimeline(); remember();
+  if(!recover) state.recovered=false;
+  if(!clip) {
+    invalidateMedia(); $('emptyVideo').textContent=''; playback(''); return;
+  }
+  if(state.active?.id===clip.id && !state.pending && video.readyState>=1) {
+    const token=state.playVersion;
+    video.currentTime=Math.max(0,Math.min(video.duration||clip.duration,state.cursor-clip.start));
+    state.playing=autoplay;
+    if(autoplay) { try {await video.play();} catch {if(token===state.playVersion) {state.playing=false; playback('Press Play to start playback.');}} }
+    else video.pause();
+    return;
+  }
+  invalidateMedia(); const token=state.playVersion, controller=new AbortController(); state.mediaController=controller;
+  state.active=clip; state.pending=true; state.playing=autoplay;
+  $('downloadOriginal').href='/api/recordings/clip/'+encodeURIComponent(clip.id)+'/video?download=1'; $('downloadOriginal').hidden=false;
+  const target=state.cursor;
+  let compatible=$('compatible').checked;
+  const hevc=/hevc|h265|h\.265/i.test(clip.codec||'');
+  if(hevc && !video.canPlayType('video/mp4; codecs="hvc1"')) compatible=true;
+  $('emptyVideo').textContent='Preparing playback…'; playback(compatible&&hevc?'Preparing browser-compatible playback. Original video is preserved…':'Opening original-quality recording…');
+  try {
+    let result;
+    for(;;) {
+      try {
+        result=await api('/api/recordings/clip/'+encodeURIComponent(clip.id)+'/prepare',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({compatible}),signal:controller.signal});
+      } catch(error) {
+        if(error.status!==503 || !error.body?.retry_after) throw error;
+        if(token!==state.playVersion) return;
+        playback('Compatible playback is queued behind other recordings…');
+        await delay(Math.max(1000,Math.min(10000,Number(error.body.retry_after)*1000)),controller.signal);
+        continue;
+      }
+      if(token!==state.playVersion) return;
+      if(result.body.ready) break;
+      if(result.status!==202) throw new Error(result.body.error||'Playback is not ready.');
+      const progress=Number(result.body.progress);
+      playback((Number.isFinite(progress)?'Preparing browser-compatible copy: '+Math.round(progress*100)+'%. ':'Preparing browser-compatible copy… ')+'You can select another time while this finishes.');
+      await delay(Math.max(1000,Math.min(10000,(Number(result.body.retry_after)||1.5)*1000)),controller.signal);
+    }
+    if(token!==state.playVersion) return;
+    const url=validMediaURL(result.body.url);
+    video.onloadedmetadata=async()=> {
+      if(!mediaMatches(token,url)) return;
+      state.pending=false; $('play').disabled=false; $('emptyVideo').hidden=true;
+      video.playbackRate=Number($('speed').value);
+      video.currentTime=Math.max(0,Math.min(Number.isFinite(video.duration)?Math.max(0,video.duration-0.001):clip.duration,target-clip.start));
+      $('clipMeta').textContent=(compatible&&hevc?'Compatible copy':'Original')+' · '+(result.body.codec||clip.codec)+' · '+(clip.width||'?')+' × '+(clip.height||'?')+' · Segment total: '+duration(clip.duration||clip.end-clip.start);
+      playback('');
+      if(state.playing && !state.scrubbing) { try { await video.play(); } catch { if(token===state.playVersion) {state.playing=false; showPlay(false); playback('Press Play to start playback.');} } }
+    };
+    video.ontimeupdate=()=> {
+      if(!mediaMatches(token,url) || state.pending || state.scrubbing) return;
+      state.cursor=Math.min(clip.end-0.001,clip.start+video.currentTime);
+      if(state.viewStart==null && (state.cursor>=state.hi || state.cursor<state.lo)) renderTimeline(); else renderCursor();
+    };
+    video.onplay=()=> { if(mediaMatches(token,url)) {state.playing=true; showPlay(true);} };
+    video.onpause=()=> { if(mediaMatches(token,url)&&!video.ended&&!state.pending&&!state.scrubbing) {state.playing=false; showPlay(false); remember();} };
+    video.onended=()=> { if(mediaMatches(token,url)) { state.cursor=clip.end; advance(clip); } };
+    video.onerror=async()=> {
+      if(!mediaMatches(token,url)) return;
+      if(hevc&&!compatible) { const playing=state.playing; $('compatible').checked=true; invalidateMedia(); await seek(state.cursor,playing,{recover}); }
+      else await recoverDeleted(token,state.playing);
+    };
+    video.src=url; video.load();
+  } catch(error) {
+    if(cancelled(error) || token!==state.playVersion) return;
+    if(error.status===404 || error.status===410) { await recoverDeleted(token,autoplay); return; }
+    state.pending=false; state.playing=false; playback(error.message,true); $('retry').hidden=false; $('emptyVideo').textContent='Playback unavailable. Retry or select another recording.';
+  }
+}
+async function seekTimeline(epoch,autoplay=false) {
+  if(!state.ready || !Number.isFinite(epoch)) return;
+  const [start,end]=bounds(state.date); epoch=Math.max(start,Math.min(end-0.001,epoch));
+  const selection=++state.selectionVersion, version=state.loadVersion, camera=state.camera;
+  if(at(epoch)) { $('jump').hidden=true; await seek(epoch,autoplay); return; }
+  state.cursor=epoch; invalidateMedia(); renderCursor(); remember();
+  playback('Finding the nearest available video segment…');
+  let candidates=state.clips;
+  const dates=[];
+  if(!candidates.length || epoch<candidates[0].start) {
+    const previous=state.days.filter(day=>day<state.date).at(-1); if(previous) dates.push(previous);
+  }
+  if(!candidates.length || candidates.every(clip=>clip.end<=epoch)) {
+    const next=state.days.find(day=>day>state.date); if(next) dates.push(next);
+  }
+  try {
+    const nearby=await Promise.all(dates.map(async day=> {
+      const [a,b]=bounds(day), query=new URLSearchParams({camera,start:String(a),end:String(b),timezone:Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC'});
+      const {body}=await api('/api/recordings/timeline?'+query,{signal:state.loadController?.signal});
+      return (Array.isArray(body.clips)?body.clips:[]).filter(clip=>Number.isFinite(clip.start)&&Number.isFinite(clip.end)&&clip.end>clip.start);
+    }));
+    if(selection!==state.selectionVersion || version!==state.loadVersion || camera!==state.camera) return;
+    candidates=candidates.concat(...nearby);
+    let nearest=null, distance=Infinity;
+    for(const clip of candidates) {
+      const delta=Math.max(clip.start-epoch,epoch-clip.end,0);
+      if(!nearest || delta<distance || delta===distance&&clip.start>nearest.start) {nearest=clip; distance=delta;}
+    }
+    if(!nearest) {await seek(epoch,false); return;}
+    $('jump').textContent='No footage at '+fullTime(epoch)+'. Jumped to the nearest segment at '+fullTime(nearest.start)+'.';
+    $('jump').hidden=false;
+    await jumpTo(nearest.start,autoplay);
+  } catch(error) {
+    if(!cancelled(error) && selection===state.selectionVersion && version===state.loadVersion) playback('Could not find nearby footage: '+error.message,true);
+  }
+}
+async function jumpTo(epoch,autoplay,from=null) {
+  if(from!=null && epoch>from+0.5) { $('jump').textContent='No footage for '+duration(epoch-from)+'. Jumped to '+fullTime(epoch)+'.'; $('jump').hidden=false; }
+  const key=dateKey(epoch);
+  if(key!==state.date) { state.date=key; state.cursor=epoch; setMonth(key); if(!await loadDay({select:false})) return; }
+  await seek(epoch,autoplay);
+}
+async function adjacent(direction,{autoplay=false,footage=false,from=null}={}) {
+  if(!state.ready) return;
+  let epoch=null;
+  const origin={date:state.date,cursor:state.cursor}, currentEvent=state.events[eventAt(state.cursor)];
+  let boundary=!footage && currentEvent ? (direction>0?currentEvent.end:currentEvent.start) : null;
+  const boundaryKind=currentEvent?.kind;
+  if(footage) {
+    if(direction>0) { const clip=state.clips.find(c=>c.start>=state.cursor-0.001 && c.end>state.cursor+0.001); if(clip) epoch=clip.start; }
+    else { const clip=[...state.clips].reverse().find(c=>c.end<=state.cursor+0.001); if(clip) epoch=Math.max(clip.start,clip.end-0.1); }
+  } else {
+    const current=eventAt(state.cursor);
+    const event=direction>0 ? (current>=0 ? state.events[current+1] : state.events.find(e=>e.start>state.cursor)) : (current>=0 ? state.events[current-1] : [...state.events].reverse().find(e=>e.end<=state.cursor));
+    if(event) epoch=event.start;
+  }
+  if(epoch!=null) { await jumpTo(epoch,autoplay,from); return; }
+  const dates=state.days.filter(d=>direction>0?d>state.date:d<state.date); if(direction<0) dates.reverse();
+  const camera=state.camera;
+  for(const key of dates) {
+    state.date=key; state.cursor=bounds(key)[0]; setMonth(key);
+    if(!await loadDay({select:false}) || camera!==state.camera) return;
+    if(!state.clips.length) continue;
+    if(footage) {
+      const clip=direction>0?state.clips[0]:state.clips[state.clips.length-1];
+      epoch=direction<0?Math.max(clip.start,clip.end-0.1):Math.max(clip.start,bounds(key)[0]);
+    } else {
+      const events=direction>0?state.events:[...state.events].reverse();
+      epoch=null;
+      for(const event of events) {
+        // Same-kind coverage touching midnight continues the same detected event.
+        if(boundary!=null && event.kind===boundaryKind && event.start<=boundary+0.5 && event.end>=boundary-0.5) {
+          boundary=direction>0?Math.max(boundary,event.end):Math.min(boundary,event.start);
+          continue;
+        }
+        if(boundary==null || event.kind!==boundaryKind || (direction>0?event.start>boundary+0.5:event.end<boundary-0.5)) {
+          epoch=Math.max(event.start,bounds(key)[0]); break;
+        }
+      }
+      if(epoch==null) continue;
+    }
+    await jumpTo(epoch,autoplay,from); return;
+  }
+  if(state.date!==origin.date) {
+    state.date=origin.date; state.cursor=origin.cursor; setMonth(origin.date);
+    if(!await loadDay()) return;
+  }
+  state.playing=false; showPlay(false); playback(footage?(direction>0?'No later saved footage. Refresh for newly completed recordings.':'No earlier saved footage.'):(direction>0?'No later stored detected events. Quiet saved footage is still playable.':'No earlier stored detected events. Quiet saved footage is still playable.'));
+}
+async function advance(finished) {
+  let next=state.clips.find(c=>c.id!==finished.id&&c.end>finished.end+0.001&&c.start>=finished.start);
+  if(next) { await jumpTo(Math.max(next.start,finished.end),true,finished.end); return; }
+  const key=dateKey(finished.end);
+  if(key!==state.date) {
+    state.date=key; state.cursor=finished.end; setMonth(key);
+    if(!await loadDay({select:false})) return;
+    next=state.clips.find(c=>c.id!==finished.id&&c.end>finished.end+0.001&&c.start>=finished.start);
+    if(next) { await jumpTo(Math.max(next.start,finished.end),true,finished.end); return; }
+  }
+  await adjacent(1,{autoplay:true,footage:true,from:finished.end});
+}
+$('camera').onchange=async()=> { state.camera=$('camera').value; state.date=dateKey(state.cursor); setMonth(state.date); $('jump').hidden=true; await loadDay(); };
+$('date').onchange=()=>changeDay($('date').value);
+$('today').onclick=()=>changeDay(dateKey(new Date()));
+$('prevMonth').onclick=()=> {state.month=new Date(state.month.getFullYear(),state.month.getMonth()-1,1); renderCalendar();};
+$('nextMonth').onclick=()=> {state.month=new Date(state.month.getFullYear(),state.month.getMonth()+1,1); renderCalendar();};
+$('prevDay').onclick=()=> { const key=state.days.filter(d=>d<state.date).at(-1); if(key) changeDay(key); };
+$('nextDay').onclick=()=> { const key=state.days.find(d=>d>state.date); if(key) changeDay(key); };
+$('refresh').onclick=()=> {state.date=dateKey(state.cursor); setMonth(state.date); loadDay();};
+function zoomAt(event) {
+  if(!state.ready || state.scrubbing || !event.deltaY) return;
+  event.preventDefault();
+  const bar=event.currentTarget, box=bar.getBoundingClientRect();
+  const fraction=Math.max(0,Math.min(1,(event.clientX-box.left-bar.clientLeft)/bar.clientWidth));
+  const span=state.hi-state.lo, anchor=state.lo+fraction*span, [a,b]=bounds(state.date);
+  const pixels=event.deltaY*(event.deltaMode===1?16:event.deltaMode===2?box.height:1);
+  const next=Math.max(60,Math.min(b-a,span*Math.exp(Math.max(-1000,Math.min(1000,pixels))*0.002)));
+  state.zoom=next>=b-a?0:next;
+  state.viewStart=Math.max(a,Math.min(anchor-fraction*next,b-next));
+  renderTimeline(); remember();
+}
+document.querySelector('.timeline').addEventListener('wheel',zoomAt,{passive:false});
+$('zoom').onchange=()=> {state.zoom=Number($('zoom').value); state.viewStart=null; renderTimeline(); remember();};
+$('earlier').onclick=()=> {state.viewStart=null; seek(state.cursor-(state.hi-state.lo)*0.8,false);};
+$('later').onclick=()=> {state.viewStart=null; seek(state.cursor+(state.hi-state.lo)*0.8,false);};
+$('go').onclick=()=> {
+  const field=$('exact'); field.value=field.value.trim();
+  if(!field.reportValidity()) return;
+  const match=field.value.match(/^(\d{1,2}):([0-5]\d)(?::([0-5]\d))? (AM|PM)$/i);
+  if(!match) {notice('Enter a time such as 4:30 PM or 4:30:15 PM.',true); return;}
+  const h=Number(match[1])%12+(match[4].toUpperCase()==='PM'?12:0), m=Number(match[2]), s=Number(match[3]||0);
+  const d=parseDay(state.date); d.setHours(h,m,s,0);
+  if(d.getHours()!==h || d.getMinutes()!==m) notice('That local time does not exist on this daylight-saving date. Moved to '+fullTime(d.getTime()/1000)+'.');
+  else notice('Exact local time uses the first occurrence of a repeated hour. Scrub the timeline to reach its second occurrence.');
+  seek(d.getTime()/1000,false);
+};
+$('exact').onkeydown=event=> {if(event.key==='Enter') $('go').click();};
+$('scrub').onpointermove=event=> {
+  if(!state.ready || event.pointerType!=='mouse' || state.scrubbing) return;
+  const rect=event.currentTarget.getBoundingClientRect(), fraction=Math.max(0,Math.min(1,(event.clientX-rect.left)/rect.width));
+  const epoch=Math.min(state.hi-0.001,state.lo+fraction*(state.hi-state.lo));
+  event.currentTarget.title=fullTime(epoch)+', '+segmentLabel(segmentAt(epoch));
+};
+$('scrub').onpointerleave=()=> { $('scrub').title=$('scrub').getAttribute('aria-valuetext'); };
+$('scrub').onpointerdown=()=> {++state.selectionVersion; state.scrubbing=true; state.scrubWasPlaying=state.playing; video.pause();};
+$('scrub').oninput=()=> {
+  state.cursor=Number($('scrub').value); renderCursor();
+  if(!state.scrubbing) seekTimeline(state.cursor,false);
+};
+function finishScrub() { if(!state.scrubbing) return; state.scrubbing=false; seekTimeline(state.cursor,state.scrubWasPlaying); }
+$('scrub').onchange=finishScrub; $('scrub').onpointerup=finishScrub; $('scrub').onpointercancel=finishScrub;
+$('scrub').onblur=finishScrub;
+$('scrub').onkeydown=event=> {
+  if(event.key==='PageUp'||event.key==='PageDown') {event.preventDefault(); seekTimeline(state.cursor+(event.key==='PageUp'?60:-60),false);}
+};
+$('previousEvent').onclick=()=>adjacent(-1);
+$('nextEvent').onclick=()=>adjacent(1);
+$('nearestPrevious').onclick=()=>adjacent(-1,{footage:true});
+$('nearestNext').onclick=()=>adjacent(1,{footage:true});
+$('play').onclick=async()=> {
+  if(state.pending) return;
+  if(state.playing) {video.pause(); state.playing=false; showPlay(false);}
+  else if(state.active) {const token=state.playVersion; try {await video.play();} catch {if(token===state.playVersion) {playback('The browser could not start playback. Try a compatible copy or Retry.',true); $('retry').hidden=false;}}}
+  else await seek(state.cursor,true);
+};
+video.onclick=()=>$('play').click();
+$('retry').onclick=()=> {invalidateMedia(); seek(state.cursor,true);};
+$('speed').onchange=()=> {video.playbackRate=Number($('speed').value); remember();};
+$('compatible').onchange=()=> {const playing=state.playing; if(at(state.cursor)) {invalidateMedia(); seek(state.cursor,playing);} remember();};
+$('fullscreen').onclick=async()=> {
+  try {if(document.fullscreenElement) await document.exitFullscreen(); else if($('player').requestFullscreen) await $('player').requestFullscreen(); else if(video.webkitEnterFullscreen) video.webkitEnterFullscreen(); else playback('Fullscreen is not supported in this browser.');} catch {playback('Fullscreen could not be opened.');}
+};
+$('settings').onsubmit=async event=> {
+  event.preventDefault(); if(!$('settings').reportValidity()) return;
+  const max=Number($('maxGB').value), reserve=Number($('reserveGB').value);
+  if(!Number.isFinite(max)||max<=0||!Number.isFinite(reserve)||reserve<0) { $('settingsStatus').textContent='Enter a positive quota and a nonnegative disk reserve.'; return; }
+  $('saveSettings').disabled=true; $('settingsStatus').textContent='Saving…';
+  try {
+    const {body}=await api('/api/recordings/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({enabled:$('enabled').checked,max_gb:max,reserve_gb:reserve})});
+    state.settings=body.settings; state.storage=body.storage; renderSettings(); $('settingsStatus').textContent='Saved.';
+    await loadDay();
+  } catch(error) { $('settingsStatus').textContent=error.message; }
+  finally { $('saveSettings').disabled=false; }
+};
+window.addEventListener('pagehide',()=> {remember(); state.loadController?.abort(); state.mediaController?.abort(); video.pause();});
+async function openLatestRecording() {
+  state.date=dateKey(new Date()); state.cursor=Date.now()/1000;
+  state.viewStart=null; state.recovered=false; state.scrubbing=false;
+  $('jump').hidden=true; setMonth(state.date);
+  await loadDay({initial:true});
+}
+window.addEventListener('pageshow',event=> {if(event.persisted) openLatestRecording();});
+(async()=> {
+  if(!Number.isFinite(state.zoom) || state.zoom<0 || state.zoom>90000 || state.zoom>0&&state.zoom<60) state.zoom=0;
+  if(['0.5','1','1.5','2','4'].includes(saved.speed)) $('speed').value=saved.speed;
+  $('compatible').checked=saved.compatible===true;
+  showPlay(false);
+  // the Live page's recent activity links straight to a moment
+  const link=new URLSearchParams(location.search), moment=Number(link.get('at'));
+  if(!link.get('camera') || !Number.isFinite(moment) || moment<=0) { await openLatestRecording(); return; }
+  history.replaceState(null,'','/recordings');
+  state.camera=link.get('camera'); state.cursor=moment; state.date=dateKey(moment); setMonth(state.date);
+  if(await loadDay({select:false})) await seek(moment,true);
+})();
+</script>
+</body>
+</html>

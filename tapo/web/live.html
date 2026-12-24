@@ -1,0 +1,1688 @@
+<!doctype html>
+<html lang="en" data-theme="__THEME__">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tapo Cameras</title>
+<link rel="icon" href="__ICON__">
+<link rel="apple-touch-icon" href="__ICON__">
+<style>
+__THEME_CSS__
+  body { height:100dvh; display:flex; flex-direction:column; overflow:hidden; }
+  #summary { color:var(--dim); font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  :is(#viewChoice,#gridLayout) label > span { padding:0 8px; }
+  #gridLayout .word { display:inline; min-height:0; padding:0; }
+  #gridLayout svg { height:15px; fill:currentColor; } #gridLayout .rest { opacity:.65; }
+  @media (max-width:1100px) { #gridLayout .word { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); } }
+  #monitoring .rec { margin:0; }
+
+  main { flex:1; min-height:0; position:relative; margin:0 4px 4px; overflow:hidden; }
+  .tile { margin:0; position:absolute; overflow:hidden; border-radius:6px; background:#000; cursor:pointer; container-type:inline-size; }
+  main.moving .tile { transition:left .2s ease-out,top .2s ease-out,width .2s ease-out,height .2s ease-out; }
+  .tile::after { content:""; position:absolute; inset:0; border-radius:inherit; pointer-events:none; }
+  .tile.alerted::after { box-shadow:inset 0 0 0 3px var(--kind, var(--motion)); }
+  .tile.dragging { opacity:.4; } .tile.drop-target::after { box-shadow:inset 0 0 0 3px var(--text); }
+  /* the picture and its boxes share one frame, so boxes are placed against the picture */
+  .view { position:absolute; inset:0; }
+  .view > img { display:block; width:100%; height:100%; object-fit:contain; user-select:none; -webkit-user-drag:none; }
+  main.crop .view > img { object-fit:cover; }
+  .boxes { position:absolute; pointer-events:none; }
+  .boxes div { position:absolute; border:2px solid #e08a3c; border-radius:3px; }
+  .boxes b { position:absolute; top:-1.4em; left:-2px; font-size:11px; line-height:1.4; font-weight:600; background:#e08a3c; color:#0b0c0e; padding:0 4px; border-radius:3px; white-space:nowrap; }
+  .boxes .ring { border-color:#3fb27f; } .boxes .ring b { background:#3fb27f; }
+
+  /* on the picture at rest: the camera's name, and nothing else unless it matters */
+  .pill,.tools,.ptz,.tilelog div { background:var(--chip); color:var(--text); }
+  .pill { position:absolute; left:8px; bottom:8px; max-width:calc(100% - 16px); display:flex; align-items:center; gap:6px; height:26px; padding:0 9px; border-radius:7px; font-size:13px; }
+  .pill select { appearance:none; field-sizing:content; min-height:0; height:26px; padding:0; border:0; background:transparent; text-overflow:ellipsis; }
+  .rec { width:8px; height:8px; border-radius:50%; flex:none; background:var(--rec); } .rec.waiting { background:transparent; box-shadow:inset 0 0 0 2px var(--rec); }
+  .state { color:var(--warn); white-space:nowrap; } .state.bad { color:var(--err); }
+  .alert { display:flex; align-items:center; gap:5px; text-transform:capitalize; }
+  .pill .i { width:14px; height:14px; }
+  .tilelog { position:absolute; top:8px; right:8px; display:flex; flex-direction:column; align-items:flex-end; gap:2px; pointer-events:none; font-size:12px; font-variant-numeric:tabular-nums; }
+  .tilelog div { border-radius:5px; padding:1px 7px; white-space:nowrap; animation:tilelog-fade var(--tilelog-fade, 10s) linear forwards; }
+  @keyframes tilelog-fade { from { opacity:1; } to { opacity:0; } }
+
+  .tools { position:absolute; right:8px; bottom:8px; display:flex; align-items:center; gap:2px; padding:3px; border-radius:10px; cursor:default; }
+  .tools button { width:32px; min-height:32px; padding:0; background:transparent; }
+  .tools button:hover,.tools button[aria-expanded=true],.tools button[aria-pressed=true].listen { background:var(--raised); filter:none; }
+  .tools input { width:76px; margin:0 8px 0 4px; }
+  .ptz { position:absolute; cursor:default; touch-action:none; }
+  .ptz button { width:40px; min-height:40px; padding:0; background:transparent; touch-action:none; }
+  .ptz button:hover { background:var(--raised); filter:none; }
+  .ptz.pad { right:8px; bottom:54px; display:grid; grid-template:repeat(3,40px)/repeat(3,40px); padding:4px; border-radius:14px; }
+  .ptz.pad .up { grid-area:1/2; } .ptz.pad .left { grid-area:2/1; } .ptz.pad .stop { grid-area:2/2; } .ptz.pad .right { grid-area:2/3; } .ptz.pad .down { grid-area:3/2; }
+  .ptz.arrows { inset:0; background:none; pointer-events:none; }
+  .ptz.arrows button { position:absolute; pointer-events:auto; background:var(--chip); }
+  .ptz.arrows .up { top:8px; left:calc(50% - 20px); } .ptz.arrows .down { bottom:8px; left:calc(50% - 20px); }
+  .ptz.arrows .left { left:8px; top:calc(50% - 20px); } .ptz.arrows .right { right:8px; top:calc(50% - 20px); } .ptz.arrows .stop { bottom:8px; left:calc(50% + 24px); }
+  .tools,.ptz.arrows button { opacity:0; transition:opacity .12s; }
+  .frame:hover :is(.tools,.ptz.arrows button),.frame:has(:focus-visible) :is(.tools,.ptz.arrows button),.frame.padopen .tools { opacity:1; }
+  @media(hover:none) { .tools,.ptz.arrows button { opacity:1; } }
+  .enlarge-main { display:none !important; }
+  .tile.small .enlarge-main { display:inline-flex !important; }
+  main.focus .tile.side :is(.ptz,.ptz-toggle,.tools input) { display:none !important; }
+  main.focus .tile.side .pill select { pointer-events:none; }
+  /* no room for everything on a very small picture; it can still be shown large */
+  @container (max-width:420px) { .tools input { display:none; } }
+  @container (max-width:330px) { .ptz,.ptz-toggle { display:none !important; } }
+
+  .missing { position:absolute; inset:0; display:flex; flex-direction:column; gap:10px; align-items:center; justify-content:center; padding:36px 8px 8px; text-align:center; background:#0b0c0ed9; color:#c4c8cf; font-size:13px; cursor:default; }
+
+  #activity { position:absolute; display:flex; flex-direction:column; padding:10px 4px 0 8px; overflow:hidden; }
+  #activity h2 { font-size:13px; font-weight:500; color:var(--dim); padding:0 0 6px; }
+  #activity ul { list-style:none; margin:0; padding:0; overflow:auto; }
+  #activity li > * { display:flex; align-items:center; gap:9px; min-height:34px; padding:0 8px 0 4px; border-radius:7px; color:inherit; text-decoration:none; }
+  #activity a:hover { background:var(--raised); }
+  #activity .who { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+
+  #zoom { position:fixed; inset:0; z-index:40; background:#000; cursor:zoom-out; }
+  #zoom .tools { right:16px; bottom:16px; } #zoom .pill { left:16px; bottom:16px; } #zoom .ptz.pad { right:16px; bottom:66px; }
+
+  /* camera settings sit beside the picture, which moves over instead of being covered */
+  #cameraSettings { position:fixed; inset:0 0 0 auto; z-index:50; width:360px; max-width:100vw; height:100dvh; max-height:none; margin:0; padding:0; border:0; border-left:1px solid var(--line); background:var(--panel); color:var(--text); }
+  #cameraSettingsForm { height:100%; display:flex; flex-direction:column; }
+  .panelhead { display:flex; align-items:center; gap:8px; padding:8px 10px 8px 18px; }
+  .panelbody { flex:1; overflow:auto; padding:0 18px 18px; }
+  .panelfoot { display:flex; gap:8px; padding:12px 18px; border-top:1px solid var(--line); } .panelfoot button { flex:1; }
+  #cameraSettingsTitle { outline:0; }
+  #cameraSettingsFields { border:0; padding:0; margin:0; min-width:0; }
+  .recognition-paused { opacity:.45; }
+  .panelbody h3 { font-size:14px; font-weight:600; margin:20px 0 4px; }
+  .panelbody details { margin-top:14px; } .panelbody details summary { cursor:pointer; padding:6px 0; color:var(--dim); }
+  .panelbody input[type=number] { width:84px; }
+  @media(min-width:860px) { body.panel main { margin-right:364px; } body.panel #zoom { right:360px; } body.panel .topbar { margin-right:360px; } }
+  @media(max-width:620px) { .topbar .tabs { gap:12px; margin-right:2px; } #viewChoice span { font-size:0; gap:0; } }
+</style>
+</head>
+<body>
+__ICONS__
+<header class="topbar">
+  <h1 class="sr">Tapo Cameras</h1>
+  __NAV__
+  <span id="summary" class="grow" role="status"></span>
+  <fieldset class="seg" id="gridLayout" hidden><legend class="sr">Grid layout</legend>
+    <label title="Every picture the same size"><input type="radio" name="grid_layout" value="same"><span><svg aria-hidden="true"></svg><span class="word">Same size</span></span></label>
+    <label title="One picture larger than the others"><input type="radio" name="grid_layout" value="one"><span><svg aria-hidden="true"></svg><span class="word">One large</span></span></label>
+    <label title="Two pictures larger than the others"><input type="radio" name="grid_layout" value="two"><span><svg aria-hidden="true"></svg><span class="word">Two large</span></span></label>
+  </fieldset>
+  <fieldset class="seg" id="viewChoice"><legend class="sr">View</legend>
+    <label title="Every camera, in the order you choose"><input type="radio" name="view" value="grid"><span><svg class="i" aria-hidden="true"><use href="#i-grid"/></svg>Grid</span></label>
+    <label title="One large camera"><input type="radio" name="view" value="focus"><span><svg class="i" aria-hidden="true"><use href="#i-focus"/></svg>Focus</span></label>
+  </fieldset>
+  <details class="menu" id="monitoring">
+    <summary title="Recording and alerts"><span class="rec" id="monitoringDot" hidden></span><span id="monitoringLabel">Monitoring</span></summary>
+    <div class="pop">
+      <label class="row"><span>Recording<br><span class="dim small">Saves video from each camera, as that camera is set</span></span><input class="switch" id="recordingMaster" type="checkbox"></label>
+      <label class="row"><span>Recognition and alerts<br><span class="dim small">Notices people, pets and movement</span></span><input class="switch" id="recognition" type="checkbox"></label>
+      <div class="stackline"><button id="viewOnly" type="button">Turn everything off, just watch</button>
+      <p id="recognitionError" class="error small" role="alert" hidden></p></div>
+    </div>
+  </details>
+  <details class="menu" id="viewerSettings">
+    <summary class="square" aria-label="Settings" title="Settings"><svg class="i" aria-hidden="true"><use href="#i-settings"/></svg></summary>
+    <div class="pop" id="displaySettings">
+      <h2>Settings</h2>
+      <div class="stackline"><span>Theme</span><fieldset class="seg"><legend class="sr">Theme</legend><label><input type="radio" name="theme" value="dark"><span>Dark</span></label><label><input type="radio" name="theme" value="light"><span>Light</span></label></fieldset></div>
+      <div class="stackline"><span>Pan and tilt</span><fieldset class="seg"><legend class="sr">Pan and tilt</legend><label><input type="radio" name="ptz" value="pad"><span>One button</span></label><label><input type="radio" name="ptz" value="arrows"><span>Arrows on hover</span></label></fieldset></div>
+      <div class="stackline"><span>Focus: under the side cameras</span><fieldset class="seg"><legend class="sr">Under the side cameras</legend><label><input type="radio" name="side_panel" value="activity"><span>Recent activity</span></label><label><input type="radio" name="side_panel" value="empty"><span>Nothing</span></label></fieldset></div>
+      <div class="stackline"><span>Grid: pictures</span><fieldset class="seg"><legend class="sr">Grid pictures</legend><label><input type="radio" name="grid_fit" value="whole"><span>Whole picture</span></label><label><input type="radio" name="grid_fit" value="crop"><span>Fill, crop edges</span></label></fieldset></div>
+      <label class="row"><span>Outline what is recognised</span><input class="switch" id="boxes" type="checkbox"></label>
+      <div class="row"><span>Camera changed address?</span><button id="rescan" type="button">Find cameras</button></div>
+      <div class="row"><span>Pictures stuck?</span><button id="reload" type="button">Reconnect</button></div>
+    </div>
+  </details>
+</header>
+<main id="grid"><aside id="activity" aria-label="Recent activity" hidden><h2>Recent activity</h2><ul id="activityList"></ul><p id="activityEmpty" class="dim small"></p></aside></main>
+<noscript><p style="padding:16px">This viewer needs JavaScript enabled.</p></noscript>
+<div id="zoom" class="frame" hidden><span class="view"><img id="zoomimg" alt=""><span class="boxes" id="zoomboxes"></span></span></div>
+<dialog id="cameraSettings" aria-labelledby="cameraSettingsTitle">
+  <form id="cameraSettingsForm">
+    <div class="panelhead"><h2 id="cameraSettingsTitle" class="grow" tabindex="-1" autofocus>Camera settings</h2><button id="cameraSettingsClose" class="quiet square" type="button" title="Close" aria-label="Close"><svg class="i" aria-hidden="true"><use href="#i-close"/></svg></button></div>
+    <div class="panelbody">
+      <p id="cameraInfo" class="dim small num"></p>
+      <p id="cameraSettingsStatus" class="dim" role="status" aria-live="polite"></p>
+      <p id="cameraSettingsError" class="error" role="alert" hidden></p>
+      <fieldset id="cameraSettingsFields" disabled hidden>
+        <h3>Record</h3>
+        <fieldset class="seg" id="cameraRecording" aria-describedby="cameraRecordingState"><legend class="sr">Record</legend>
+          <label><input type="radio" name="recording" value="always"><span>Always</span></label>
+          <label><input type="radio" name="recording" value="motion"><span>Movement</span></label>
+          <label><input type="radio" name="recording" value="off"><span>Off</span></label>
+        </fieldset>
+        <p id="cameraRecordingState" class="dim small" role="status" style="margin-top:6px"></p>
+        <h3>Alerts</h3>
+        <p id="cameraAlertsPaused" class="dim small">Recognition is off, so these are saved but not in use. Turn it on under Monitoring to change them.</p>
+        <label class="row" for="cameraHumanAlert">People<input class="switch" id="cameraHumanAlert" type="checkbox"></label>
+        <label class="row" for="cameraPetAlert">Dogs and cats<input class="switch" id="cameraPetAlert" type="checkbox"></label>
+        <label class="row" for="cameraMotionAlert">Any movement<input class="switch" id="cameraMotionAlert" type="checkbox"></label>
+        <label class="row" for="cameraBeep">Alert sound<input class="switch" id="cameraBeep" type="checkbox"></label>
+        <label class="row" for="cameraBeepVolume">Sound volume<input id="cameraBeepVolume" type="range" min="0" max="100" step="1"></label>
+        <details id="cameraAdvanced"><summary>Advanced</summary>
+          <p class="dim small">How sure the app must be before it counts something. Higher means fewer false alerts, and more missed ones.</p>
+          <label class="row" for="cameraHuman">Person, %<input id="cameraHuman" type="number" min="0" max="100" step="any" required></label>
+          <label class="row" for="cameraDog">Dog, %<input id="cameraDog" type="number" min="0" max="100" step="any" required></label>
+          <label class="row" for="cameraCat">Cat, %<input id="cameraCat" type="number" min="0" max="100" step="any" required></label>
+          <label class="row" for="cameraMotion">Movement, % of the picture<input id="cameraMotion" type="number" min="0" max="100" step="any" required></label>
+        </details>
+      </fieldset>
+    </div>
+    <div class="panelfoot"><button id="cameraSettingsCancel" type="button">Cancel</button><button id="cameraSettingsSave" class="primary" type="submit" disabled>Save</button></div>
+  </form>
+</dialog>
+<script>__SHARED_JS__</script>
+<script>
+const CAMS = __CAMS__;
+const BUILD = "__BUILD__";
+const TILELOG = __TILELOG__;
+const OVERLAY = __OVERLAY__;
+const RECOGNITION = __RECOGNITION__;
+const DISPLAY = __DISPLAY__;
+const BLANK = "__BLANK__";
+// one number for the CSS fade and for how long a line is kept: they cannot drift
+document.documentElement.style.setProperty('--tilelog-fade', TILELOG.seconds + 's');
+const grid = document.getElementById('grid');
+const summary = document.getElementById('summary');
+const zoomBox = document.getElementById('zoom');
+const zoomImg = document.getElementById('zoomimg');
+const tiles = new Map();
+let zoomed = null;
+let serverDown = false;
+let dragged = null;
+let noticeUntil = 0;
+let lastBuildCheck = 0;
+let recognition = {...RECOGNITION};
+let recognitionPending = null;
+let recordingPending = false;
+let pollSequence = 0;
+let lastPollSequence = 0;
+const viewOnlyButton = document.getElementById('viewOnly');
+const recognitionSwitch = document.getElementById('recognition');
+const recordingSwitch = document.getElementById('recordingMaster');
+const recognitionError = document.getElementById('recognitionError');
+const notificationFields = ['cameraHuman', 'cameraDog', 'cameraCat', 'cameraMotionAlert',
+  'cameraHumanAlert', 'cameraPetAlert', 'cameraBeep', 'cameraBeepVolume'];
+const ALERT_KINDS = ['motion', 'person', 'pet'];
+const KIND_WORDS = {motion: 'Movement', person: 'Person', pet: 'Dog or cat', dog: 'Dog', cat: 'Cat'};
+const notificationsPaused = () => !recognition.enabled || recognitionPending !== null;
+
+function clearRecognitionOutput() {
+  for (const tile of tiles.values()) clearCameraRecognitionOutput(tile.cam);
+}
+
+function clearCameraRecognitionOutput(cam) {
+  const tile = tiles.get(cam.id);
+  if (tile) {
+    tile.outputClearedAt = Date.now() / 1000;
+    tile.boxes.textContent = '';
+    tile.boxesDrawn = '';
+    tile.log.textContent = '';
+    tile.alert.hidden = true;
+    tile.el.classList.remove('alerted');
+  }
+  if (zoomed && zoomed.id === cam.id) {
+    zoomView.boxes.textContent = '';
+    zoomView.boxesDrawn = '';
+  }
+}
+
+// The red dot: solid while recording all the time, a ring while waiting for movement.
+function paintCameraOperation(cam, dot) {
+  const waiting = cam.effective_recording === 'motion';
+  dot.hidden = cam.recording_active !== true;
+  dot.classList.toggle('waiting', waiting);
+  dot.title = waiting ? 'Records when something moves' : 'Recording';
+  dot.setAttribute('aria-label', dot.title);
+  if (cam.image_recognition_active !== true || notificationsPaused() || !recognition.running) {
+    clearCameraRecognitionOutput(cam);
+  }
+}
+
+function paintCameraOperations() {
+  for (const tile of tiles.values()) paintCameraOperation(tile.cam, tile.operation);
+  if (zoomed) paintCameraOperation(zoomed, zoomView.operation);
+}
+
+function responseOperationRevision(data) {
+  return Number.isInteger(data.operation_revision) ? data.operation_revision
+    : data.recognition && data.recognition.revision;
+}
+
+function acceptOperationRevision(data) {
+  const revision = responseOperationRevision(data);
+  return Number.isInteger(revision) && revision >= recognition.revision;
+}
+
+function acceptCameraOperation(cam, data) {
+  if (typeof data.recording_active !== 'boolean' || typeof data.image_recognition_active !== 'boolean') {
+    throw new Error('Unexpected camera operation response');
+  }
+  cam.recording_active = data.recording_active;
+  cam.image_recognition_active = data.image_recognition_active;
+  const tile = tiles.get(cam.id);
+  if (tile) paintCameraOperation(cam, tile.operation);
+  if (zoomed && zoomed.id === cam.id) paintCameraOperation(cam, zoomView.operation);
+}
+
+function paintCameraSettingsAvailability() {
+  const session = cameraSettingsSession;
+  const busy = !session || !session.loaded || session.saving;
+  cameraSettingsFields.disabled = busy;
+  cameraSettingsSave.disabled = busy || recognitionPending !== null;
+  for (const id of notificationFields) {
+    const field = settingsField(id);
+    field.disabled = busy || notificationsPaused();
+    field.closest('label').classList.toggle('recognition-paused', notificationsPaused());
+  }
+}
+
+function paintRecognition() {
+  const busy = recognitionPending !== null || recordingPending;
+  const recording = CAMS.some(cam => cam.recording_enabled);
+  recognitionSwitch.checked = recognition.enabled;
+  recordingSwitch.checked = recording;
+  for (const control of [viewOnlyButton, recognitionSwitch, recordingSwitch]) {
+    control.disabled = busy;
+    control.setAttribute('aria-busy', String(busy));
+  }
+  document.getElementById('monitoringLabel').textContent = recognition.view_only ? 'Monitoring off' : 'Monitoring on';
+  document.getElementById('monitoringDot').hidden = !CAMS.some(cam => cam.recording_active);
+  document.getElementById('cameraAlertsPaused').hidden = recognition.enabled;
+  paintAlertControls();
+  paintBoxesSwitch();
+  paintCameraSettingsAvailability();
+  paintCameraOperations();
+}
+
+function acceptRecognition(state) {
+  if (!state || typeof state.enabled !== 'boolean' || typeof state.running !== 'boolean'
+      || typeof state.view_only !== 'boolean'
+      || !Number.isInteger(state.revision)) throw new Error('Unexpected recognition response');
+  if (state.revision < recognition.revision
+      || (state.revision === recognition.revision
+        && (state.enabled !== recognition.enabled || (recognition.view_only && !state.view_only)))) return false;
+  const changed = state.revision !== recognition.revision || state.running !== recognition.running
+    || state.view_only !== recognition.view_only;
+  recognition = {...state};
+  for (const cam of CAMS) {
+    if (!state.enabled || !state.running) cam.image_recognition_active = false;
+    if (state.view_only) cam.recording_active = false;
+  }
+  if (changed && (!state.enabled || !state.running)) clearRecognitionOutput();
+  paintRecognition();
+  return true;
+}
+
+async function recognitionApi(options = {}, path = '/api/recognition') {
+  const response = await fetch(path, {...options, cache: 'no-store'});
+  const data = await response.json().catch(() => null);
+  if (!response.ok) throw new Error(data && data.error ? data.error : 'HTTP ' + response.status);
+  acceptRecognition(data);
+  return data;
+}
+
+async function changeRecognition(viewOnly) {
+  if (recognitionPending !== null) return;
+  const enabled = viewOnly ? false : !recognition.enabled;
+  recognitionPending = {viewOnly};
+  recognitionError.hidden = true;
+  if (!enabled) clearRecognitionOutput();
+  paintRecognition();
+  try {
+    await recognitionApi({
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(viewOnly ? {} : {enabled}),
+    }, viewOnly ? '/api/view-only' : '/api/recognition');
+  } catch (error) {
+    let message = (viewOnly ? 'Could not apply view only: ' : 'Could not change recognition: ') + error.message;
+    try { await recognitionApi(); }
+    catch (refreshError) { message += '. Could not refresh saved state: ' + refreshError.message; }
+    recognitionError.textContent = message + '. Try again.';
+    recognitionError.hidden = false;
+  } finally {
+    recognitionPending = null;
+    paintRecognition();
+    poll();
+  }
+}
+viewOnlyButton.addEventListener('click', () => changeRecognition(true));
+recognitionSwitch.addEventListener('change', () => changeRecognition(false));
+
+recordingSwitch.addEventListener('change', async () => {
+  const enabled = recordingSwitch.checked;
+  recordingPending = true;
+  recognitionError.hidden = true;
+  paintRecognition();
+  try {
+    const response = await fetch('/api/recordings/settings', {
+      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({enabled}),
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok) throw new Error(data && data.error ? data.error : 'HTTP ' + response.status);
+    for (const cam of CAMS) cam.recording_enabled = enabled;
+  } catch (error) {
+    recognitionError.textContent = 'Could not change recording: ' + error.message + '. Try again.';
+    recognitionError.hidden = false;
+  } finally {
+    recordingPending = false;
+    paintRecognition();
+    poll();
+  }
+});
+
+// transient message in the top bar, which is otherwise empty while all is well
+function notice(text, seconds = 6) {
+  summary.textContent = text;
+  noticeUntil = Date.now() + seconds * 1000;
+}
+
+// A browser opens six connections to one name of a server, and every picture holds one.
+// This PC has two names, so from the fourth camera on pictures use the other. That way
+// status, sound and settings always find a free connection, with up to nine cameras.
+const otherName = 'http://' + location.host.replace(location.hostname, location.hostname === 'localhost' ? '127.0.0.1' : 'localhost');
+const onOtherName = new Set(CAMS.slice(3).map(cam => cam.id));
+const src = (id, lane) => (onOtherName.has(id) ? otherName : '')
+  + '/stream/' + encodeURIComponent(id) + '?q=' + lane + '&t=' + Date.now();
+const clearDropTargets = () => document.querySelectorAll('.tile.drop-target')
+  .forEach(el => el.classList.remove('drop-target'));
+
+// --- how the app looks ------------------------------------------------------
+// Every choice is a radio group named after its key in cameras.json. It applies at
+// once, and goes back to what is saved if saving fails.
+// How many pictures each Grid layout shows large. One that would make them all large is
+// the same as "same", so it is not offered.
+const LARGE = {same: 0, one: 1, two: 2};
+if (LARGE[DISPLAY.grid_layout] >= CAMS.length) DISPLAY.grid_layout = 'same';
+const display = {...DISPLAY};
+const savedDisplay = {...DISPLAY};
+const inFocus = () => display.view === 'focus';
+const cropped = () => !inFocus() && display.grid_fit === 'crop';
+
+function applyDisplay(moving = false) {
+  document.documentElement.dataset.theme = display.theme;
+  for (const input of document.querySelectorAll('.seg input[type=radio]')) {
+    if (input.name in display) input.checked = input.value === display[input.name];
+  }
+  for (const view of [...tiles.values(), zoomView]) if (view.ptz) view.ptz.paint();
+  layout(moving);
+}
+
+const gridLayout = document.getElementById('gridLayout');
+for (const box of [gridLayout, document.getElementById('viewChoice'), document.getElementById('displaySettings')]) {
+  box.addEventListener('change', async event => {
+    const {name, value} = event.target;
+    if (!(name in display)) return;
+    stopPtzHolds();
+    display[name] = value;
+    applyDisplay(true);
+    try {
+      const response = await fetch('/api/display', {
+        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({[name]: value}),
+      });
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      savedDisplay[name] = value;
+    } catch {
+      if (display[name] !== value) return;
+      display[name] = savedDisplay[name];
+      applyDisplay(true);
+      notice('That setting could not be saved', 8);
+    }
+  });
+}
+
+// Two cameras trade places: by dragging one onto the other, by the name on a picture, or
+// by "Show large". It shows at once, and goes back if it cannot be saved.
+let savedOrder = CAMS.map(cam => cam.id);
+async function swapCameras(cameraId, otherId) {
+  const from = CAMS.findIndex(cam => cam.id === cameraId), to = CAMS.findIndex(cam => cam.id === otherId);
+  if (from < 0 || to < 0 || from === to) return;
+  [CAMS[from], CAMS[to]] = [CAMS[to], CAMS[from]];
+  const order = CAMS.map(cam => cam.id);
+  layout(true);
+  try {
+    const response = await fetch('/layout', {
+      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({order}),
+    });
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    savedOrder = order;
+    notice('Arrangement saved', 4);
+  } catch {
+    if (CAMS.some((cam, index) => cam.id !== order[index])) return;    // changed again meanwhile
+    CAMS.sort((one, other) => savedOrder.indexOf(one.id) - savedOrder.indexOf(other.id));
+    layout(true);
+    notice('That arrangement could not be saved', 8);
+  }
+}
+
+// In Focus, which camera is large belongs to this window, so looking around never
+// rewrites cameras.json. It starts as the first one.
+let mainId = null;
+try { mainId = localStorage.getItem('tapo.main'); } catch { /* private mode */ }
+if (!CAMS.some(cam => cam.id === mainId)) mainId = CAMS.length ? CAMS[0].id : null;
+
+let lastLarge = null;
+function showLarge(cameraId) {
+  if (inFocus() && cameraId === mainId) return;
+  stopPtzHolds();
+  if (inFocus()) {
+    mainId = cameraId;
+    try { localStorage.setItem('tapo.main', cameraId); } catch { /* private mode */ }
+    layout(true);
+  } else {
+    // of two large pictures the one chosen last stays, so two clicks choose both
+    const large = CAMS.slice(0, LARGE[display.grid_layout]);
+    const leaving = large.findLast(cam => cam.id !== lastLarge) || large[0];
+    lastLarge = cameraId;
+    swapCameras(cameraId, leaving.id);
+  }
+  // the button that was pressed is gone now, and the keyboard must not lose its place
+  const pressed = document.activeElement;
+  if (pressed && pressed.classList.contains('enlarge-main')) {
+    pressed.parentNode.querySelector('.expand').focus({preventScroll: true});
+  }
+}
+
+// A large picture needs the camera's full stream; the small one is enough for the rest.
+// One or two cameras are always large.
+const laneFor = (cam, index) => ((inFocus() ? cam.id === mainId : index < LARGE[display.grid_layout] || CAMS.length <= 2)
+  ? 'hi' : 'lo');
+
+// --- camera audio -----------------------------------------------------------
+// The camera's microphone arrives as 8 kHz mono PCM (G.711 decoded server side),
+// so it can be played straight into an AudioContext and faded locally. Listening
+// holds the stream open and reopens it if it ends; muting closes it, which also
+// frees the camera's microphone connection.
+
+function listen(tile) {
+  const context = new AudioContext({sampleRate: 8000});
+  const gain = context.createGain();
+  const pump = context.createScriptProcessor(2048, 0, 1);
+  const ring = new Float32Array(8000 * 4);
+  let read = 0, write = 0, available = 0;
+  pump.onaudioprocess = event => {
+    const out = event.outputBuffer.getChannelData(0);
+    for (let i = 0; i < out.length; i++) {
+      if (available > 0) {
+        out[i] = ring[read];
+        read = (read + 1) % ring.length;
+        available--;
+      } else {
+        out[i] = 0;
+      }
+    }
+  };
+  pump.connect(gain).connect(context.destination);
+  const audio = tile.audio = {context, gain, pump, stop: new AbortController()};
+
+  const play = async reader => {
+    let carry = null;
+    for (;;) {
+      const {value, done} = await reader.read();
+      if (done) return;
+      let bytes = value;
+      if (carry) {
+        const merged = new Uint8Array(carry.length + bytes.length);
+        merged.set(carry);
+        merged.set(bytes, carry.length);
+        bytes = merged;
+        carry = null;
+      }
+      if (bytes.length % 2) {
+        carry = bytes.slice(bytes.length - 1);
+        bytes = bytes.slice(0, bytes.length - 1);
+      }
+      const samples = new Int16Array(bytes.buffer, bytes.byteOffset, bytes.length / 2);
+      for (let i = 0; i < samples.length; i++) {
+        ring[write] = samples[i] / 32768;
+        write = (write + 1) % ring.length;
+        if (available < ring.length) available++;
+        else read = (read + 1) % ring.length;      // full: lose the oldest, keep the order
+      }
+    }
+  };
+  (async () => {
+    let told = false;
+    while (tile.audio === audio) {
+      try {
+        const response = await fetch('/audio/' + encodeURIComponent(tile.cam.id),
+          {cache: 'no-store', signal: audio.stop.signal});
+        if (!response.ok || !response.body) throw new Error('HTTP ' + response.status);
+        told = false;
+        await play(response.body.getReader());
+      } catch (error) {
+        if (tile.audio === audio && !told) {
+          told = true;
+          notice('No sound from ' + tile.cam.name + ' (' + error.message + '), still trying', 8);
+        }
+      }
+      if (tile.audio === audio) await new Promise(next => setTimeout(next, 3000));
+    }
+  })();
+}
+
+function setVolume(tile, volume, muted) {
+  if (muted || volume === 0) {
+    const audio = tile.audio;
+    tile.audio = null;
+    if (audio) {
+      audio.stop.abort();
+      audio.context.close();
+    }
+    return;
+  }
+  try {
+    if (!tile.audio) listen(tile);
+    tile.audio.context.resume();
+    tile.audio.gain.gain.value = volume;
+  } catch (error) {
+    notice('audio unavailable: ' + error, 8);
+  }
+}
+
+// --- pan / tilt -------------------------------------------------------------
+// Hold to move (ContinuousMove), release to stop - the way NVR clients do it.
+const ptzCommands = new Map();
+
+function ptzState(cameraId) {
+  if (!ptzCommands.has(cameraId)) {
+    ptzCommands.set(cameraId, { generation: 0, hold: null, tail: Promise.resolve() });
+  }
+  return ptzCommands.get(cameraId);
+}
+
+function ptzMove(cameraId, x, y) {
+  const commands = ptzState(cameraId);
+  const generation = commands.generation;
+  const stop = x === 0 && y === 0;
+  const task = commands.tail.then(async () => {
+    // A release invalidates refreshes that have not reached the camera yet.
+    if (!stop && generation !== commands.generation) return;
+    const response = await fetch('/ptz/' + encodeURIComponent(cameraId), {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({x, y}), keepalive: stop,
+    });
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    const result = await response.json();
+    if (!result || result.ok !== true) throw new Error('camera rejected command');
+  });
+  commands.tail = task.catch(error => {
+    notice((stop ? 'PTZ Stop failed: ' : 'PTZ command failed: ') + error.message, 8);
+  });
+  return commands.tail;
+}
+
+function stopPtz(cameraId) {
+  const commands = ptzState(cameraId);
+  if (commands.hold) clearInterval(commands.hold.interval);
+  commands.hold = null;
+  ++commands.generation;
+  // This joins the same queue as Move, including an already in-flight Move.
+  return ptzMove(cameraId, 0, 0);
+}
+
+function stopPtzHolds() {
+  for (const [cameraId, commands] of ptzCommands) {
+    if (commands.hold) stopPtz(cameraId);
+  }
+}
+
+addEventListener('blur', stopPtzHolds);
+addEventListener('pagehide', stopPtzHolds);
+
+// --- controls over the picture ----------------------------------------------
+// The same set on a tile and on the enlarged view, built once for each, so the
+// enlarged view's controls belong to the camera being enlarged.
+
+function toolButton(className, name, label, action) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = className;
+  setIcon(button, name, label);
+  button.addEventListener('click', action);
+  return button;
+}
+
+function bellButton(cam) {
+  const button = toolButton('beep', 'bell', '', async () => {
+    if (notificationsPaused()) return;
+    const revision = recognition.revision;
+    const wanted = !cam.beep;
+    try {
+      const response = await fetch('/api/cameras/' + encodeURIComponent(cam.id) + '/settings', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({beep: wanted}),
+      });
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      const data = await response.json();
+      if (!acceptOperationRevision(data) || !acceptRecognition(data.recognition)) return;
+      cam.beep = data.beep;
+      cam.alerts = data.alerts;
+      acceptCameraOperation(cam, data);
+      paintAlertControls();
+      notice((wanted ? 'beeping' : 'muted') + ' for ' + cam.name, 4);
+      poll();
+    } catch {
+      if (notificationsPaused() || recognition.revision !== revision) return;
+      notice('could not change the alert setting', 6);
+    }
+  });
+  button.repaint = () => {
+    button.hidden = notificationsPaused();      // nothing can ring, so nothing to silence
+    button.setAttribute('aria-pressed', String(Boolean(cam.beep)));
+    setIcon(button, cam.beep ? 'bell' : 'bell-off', cam.beep ? 'Alert sound on, click to mute' : 'Alert sound off, click to turn on');
+  };
+  button.repaint();
+  return button;
+}
+
+function paintAlertControls() {
+  for (const node of document.querySelectorAll('button.beep')) node.repaint();
+}
+
+function listenControls(tile) {
+  const sound = tile.sound;
+  const slider = document.createElement('input');
+  slider.type = 'range';
+  slider.min = '0';
+  slider.max = '100';
+  slider.setAttribute('aria-label', 'Volume');
+  const apply = () => {
+    for (const node of document.querySelectorAll('button.listen')) node.repaint();
+    tile.hearing.hidden = sound.muted || sound.volume === 0;
+    setVolume(tile, sound.volume, sound.muted);
+  };
+  const button = toolButton('listen', 'muted', '', () => {
+    if (sound.muted || sound.volume === 0) {
+      sound.muted = false;
+      sound.volume = sound.volume || 0.7;
+    } else {
+      sound.muted = true;
+    }
+    return apply();
+  });
+  slider.addEventListener('input', () => {
+    sound.volume = Number(slider.value) / 100;
+    return apply();
+  });
+  button.repaint = () => {
+    const on = !sound.muted && sound.volume > 0;
+    setIcon(button, on ? 'volume' : 'muted', on ? 'Listening, click to mute' : 'Listen');
+    button.setAttribute('aria-pressed', String(on));
+    slider.hidden = sound.muted;
+    slider.value = String(Math.round(sound.volume * 100));
+  };
+  button.repaint();
+  // The controls are held at the right, so the slider comes and goes on the left:
+  // the button must stay under the mouse for the next click.
+  return [slider, button];
+}
+
+// One button that opens a pad, or arrows at the edges of the picture: the same
+// hold-to-move buttons either way. `frame` is the tile or enlarged view they are on.
+function ptzControls(cam, frame) {
+  const pad = document.createElement('span');
+  let open = false;
+  for (const [name, x, y] of [['up', 0, 1], ['left', -1, 0], ['right', 1, 0], ['down', 0, -1]]) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = name;
+    setIcon(button, name, 'Hold to move ' + name);
+    const move = event => {
+      event.stopPropagation();
+      if (event.button || pad.hidden) return;
+      const commands = ptzState(cam.id);
+      if (commands.hold) stopPtz(cam.id);
+      const hold = { button, interval: null };
+      commands.hold = hold;
+      hold.interval = setInterval(() => ptzMove(cam.id, x * 0.6, y * 0.6), 2000);
+      ptzMove(cam.id, x * 0.6, y * 0.6);
+    };
+    const halt = event => {
+      event.stopPropagation();
+      const hold = ptzState(cam.id).hold;
+      if (hold && hold.button === button) stopPtz(cam.id);
+    };
+    const holdKey = event => event.key === ' ' || event.key === 'Enter';
+    button.addEventListener('pointerdown', move);
+    button.addEventListener('keydown', event => {
+      if (!holdKey(event)) return;
+      event.preventDefault();
+      if (!event.repeat) move(event);
+    });
+    button.addEventListener('keyup', event => { if (holdKey(event)) halt(event); });
+    for (const type of ['pointerup', 'pointerleave', 'pointercancel', 'blur']) button.addEventListener(type, halt);
+    pad.append(button);
+  }
+  pad.append(toolButton('stop', 'stop', 'Stop moving', () => stopPtz(cam.id)));
+  const toggle = toolButton('ptz-toggle', 'move', 'Pan and tilt', () => { open = !open; paint(); });
+  function paint() {
+    const arrows = display.ptz === 'arrows';
+    if (arrows) open = false;
+    pad.className = 'ptz ' + (arrows ? 'arrows' : 'pad');
+    pad.hidden = !cam.ptz || !(arrows || open);
+    toggle.hidden = !cam.ptz || arrows;
+    toggle.setAttribute('aria-expanded', String(open));
+    frame.classList.toggle('padopen', !pad.hidden && !arrows);
+    const hold = ptzState(cam.id).hold;
+    if (pad.hidden && hold && pad.contains(hold.button)) stopPtz(cam.id);
+  }
+  paint();
+  return {pad, toggle, paint};
+}
+
+// A dialog session owns its camera and request. Closing or reopening invalidates
+// both GET and POST responses, even if an aborted request already reached the server.
+const cameraSettings = document.getElementById('cameraSettings');
+const cameraSettingsForm = document.getElementById('cameraSettingsForm');
+const cameraSettingsFields = document.getElementById('cameraSettingsFields');
+const cameraSettingsSave = document.getElementById('cameraSettingsSave');
+const cameraSettingsStatus = document.getElementById('cameraSettingsStatus');
+const cameraSettingsError = document.getElementById('cameraSettingsError');
+let cameraSettingsVersion = 0;
+let cameraSettingsSession = null;
+const settingsField = id => document.getElementById(id);
+const currentSettingsSession = session => cameraSettings.open
+  && cameraSettingsSession === session && session.version === cameraSettingsVersion;
+
+function settingsError(message) {
+  cameraSettingsError.textContent = message;
+  cameraSettingsError.hidden = !message;
+}
+
+const recordingModeLabel = mode => ({always: 'Always', motion: 'Movement', off: 'Off'})[mode];
+const recordingChoice = () => cameraSettingsForm.elements.recording.value;
+function paintRecordingState() {
+  const session = cameraSettingsSession;
+  if (!session || !session.loaded) return;
+  settingsField('cameraRecordingState').textContent = !session.recordingEnabled
+    ? 'Recording is off for every camera. This applies once it is on under Monitoring.'
+    : ({always: 'Saves video all the time.', motion: 'Saves video when something moves.',
+        off: 'Saves nothing new. Earlier video is kept.'})[recordingChoice()];
+}
+settingsField('cameraRecording').addEventListener('change', paintRecordingState);
+// a field that needs fixing cannot be pointed at while its section is folded away
+cameraSettingsForm.addEventListener('invalid', () => { settingsField('cameraAdvanced').open = true; }, true);
+
+function paintCameraInfo() {
+  const cam = cameraSettingsSession && cameraSettingsSession.camera;
+  if (!cam) return;
+  settingsField('cameraInfo').textContent = [cam.model, cam.host, tiles.get(cam.id).info].filter(Boolean).join(' · ');
+}
+
+function closeCameraSettings() {
+  const session = cameraSettingsSession;
+  cameraSettingsSession = null;
+  ++cameraSettingsVersion;
+  if (session && session.controller) session.controller.abort();
+  if (cameraSettings.open) cameraSettings.close();
+  document.body.classList.remove('panel');
+  if (session && session.opener.isConnected) session.opener.focus();
+}
+
+async function cameraSettingsApi(session, options = {}) {
+  session.controller = new AbortController();
+  const response = await fetch('/api/cameras/' + encodeURIComponent(session.camera.id) + '/settings', {
+    ...options, cache: 'no-store', signal: session.controller.signal,
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok) throw new Error(data && data.error ? data.error : 'HTTP ' + response.status);
+  if (!data || data.id !== session.camera.id) throw new Error('Unexpected camera settings response');
+  return data;
+}
+
+async function openCameraSettings(cam, opener) {
+  if (cameraSettingsSession) closeCameraSettings();
+  const session = {camera: cam, opener, version: ++cameraSettingsVersion, controller: null, loaded: false, saving: false};
+  cameraSettingsSession = session;
+  cameraSettingsForm.reset();
+  settingsField('cameraSettingsTitle').textContent = cam.name;
+  paintCameraInfo();
+  cameraSettingsFields.hidden = true;
+  cameraSettingsFields.disabled = true;
+  cameraSettingsSave.disabled = true;
+  cameraSettingsStatus.textContent = 'Loading saved settings…';
+  settingsError('');
+  document.body.classList.add('panel');
+  cameraSettings.show();                       // not modal: the picture stays in view and in use
+  try {
+    const data = await cameraSettingsApi(session);
+    if (!currentSettingsSession(session)) return;
+    if (!acceptOperationRevision(data) || !acceptRecognition(data.recognition)) {
+      throw new Error('Camera settings changed while loading; close and reopen to refresh');
+    }
+    acceptCameraOperation(cam, data);
+    settingsField('cameraSettingsTitle').textContent = data.name;
+    session.recording = data.recording;
+    session.recordingEnabled = data.recording_enabled;
+    cameraSettingsForm.elements.recording.value = data.recording;
+    settingsField('cameraMotion').value = String(data.min_motion);
+    for (const [id, key] of [['cameraHuman', 'person'], ['cameraDog', 'dog'], ['cameraCat', 'cat']]) {
+      settingsField(id).value = String(data.alerts.scores[key] * 100);
+    }
+    for (const [id, key] of [['cameraMotionAlert', 'motion'], ['cameraHumanAlert', 'person'], ['cameraPetAlert', 'pet']]) {
+      settingsField(id).checked = data.alerts[key];
+    }
+    settingsField('cameraBeep').checked = data.beep;
+    settingsField('cameraBeepVolume').value = String(data.alerts.volume * 100);
+    session.loaded = true;
+    paintRecordingState();
+    cameraSettingsFields.hidden = false;
+    paintCameraSettingsAvailability();
+    cameraSettingsStatus.textContent = '';
+  } catch (error) {
+    if (!currentSettingsSession(session)) return;
+    cameraSettingsStatus.textContent = '';
+    settingsError('Could not load settings: ' + error.message + '. Close and reopen to retry.');
+  }
+}
+
+cameraSettingsForm.addEventListener('submit', async event => {
+  event.preventDefault();
+  const session = cameraSettingsSession;
+  if (!session || !session.loaded || session.saving || recognitionPending !== null
+      || !cameraSettingsForm.reportValidity()) return;
+  const payload = {
+    recording: recordingChoice(),
+    min_motion: settingsField('cameraMotion').valueAsNumber,
+  };
+  if (recognition.enabled) Object.assign(payload, {
+    scores: {
+      person: settingsField('cameraHuman').valueAsNumber / 100,
+      dog: settingsField('cameraDog').valueAsNumber / 100,
+      cat: settingsField('cameraCat').valueAsNumber / 100,
+    },
+    motion: settingsField('cameraMotionAlert').checked,
+    person: settingsField('cameraHumanAlert').checked,
+    pet: settingsField('cameraPetAlert').checked,
+    beep: settingsField('cameraBeep').checked,
+    volume: settingsField('cameraBeepVolume').valueAsNumber / 100,
+  });
+  session.saving = true;
+  paintCameraSettingsAvailability();
+  cameraSettingsStatus.textContent = 'Saving settings…';
+  settingsError('');
+  try {
+    const data = await cameraSettingsApi(session, {
+      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload),
+    });
+    if (!currentSettingsSession(session)) return;
+    if (!acceptOperationRevision(data) || !acceptRecognition(data.recognition)) {
+      throw new Error('Camera settings changed while saving; close and reopen to refresh saved settings');
+    }
+    acceptCameraOperation(session.camera, data);
+    session.camera.min_motion = data.min_motion;
+    session.camera.beep = data.beep;
+    session.camera.alerts = data.alerts;
+    session.camera.recording = data.recording;
+    session.camera.recording_enabled = data.recording_enabled;
+    session.camera.effective_recording = data.effective_recording;
+    paintAlertControls();
+    notice('Settings saved for ' + session.camera.name, 4);
+    closeCameraSettings();
+    poll();
+  } catch (error) {
+    if (!currentSettingsSession(session)) return;
+    settingsError('Could not save settings: ' + error.message);
+  } finally {
+    if (currentSettingsSession(session)) {
+      session.saving = false;
+      paintCameraSettingsAvailability();
+      cameraSettingsStatus.textContent = '';
+    }
+  }
+});
+
+settingsField('cameraSettingsCancel').addEventListener('click', closeCameraSettings);
+settingsField('cameraSettingsClose').addEventListener('click', closeCameraSettings);
+
+function cameraSettingsButton(cam) {
+  const button = toolButton('camera-settings', 'settings', 'Settings for ' + cam.name, () => openCameraSettings(cam, button));
+  button.dataset.cameraId = cam.id;
+  button.setAttribute('aria-haspopup', 'dialog');
+  button.setAttribute('aria-controls', 'cameraSettings');
+  return button;
+}
+
+// --- the tile's own event log -----------------------------------------------
+// Which camera made the noise, in the corner of the tile it came from. Lines are
+// created once and left to fade by CSS; the poll only adds what is new and drops
+// what has aged out, so a line is never restarted mid-fade. On a reload the
+// animation is offset by the line's age, so it resumes where it was rather than
+// popping back to full.
+
+function clockOf(entry) {
+  return new Date(entry.time * 1000).toLocaleTimeString([], {hour: '2-digit', minute: '2-digit',
+                                                             second: '2-digit'});
+}
+
+// Which lines belong on one tile: that camera's alerts, still inside the fade
+// window, newest first, at most as many as the setting allows. Pure, so the rules
+// can be checked without a browser - the drawing below is the only part that needs
+// one.
+function tileLogLines(alerts, cameraId, now, lines, seconds) {
+  return alerts.filter(entry => entry.id === cameraId && now - entry.time < seconds)
+               .sort((left, right) => right.time - left.time)
+               .slice(0, lines);
+}
+
+function renderTileLog(tile, alerts, now) {
+  const log = tile.log;
+  if (!log) return;
+  const mine = tileLogLines(alerts, tile.cam.id, now, TILELOG.lines, TILELOG.seconds);
+  const wanted = new Set(mine.map(entry => String(entry.time)));
+  for (const line of [...log.children]) {
+    if (!wanted.has(line.dataset.at)) line.remove();
+  }
+  for (const entry of mine) {
+    const key = String(entry.time);
+    if (log.querySelector('[data-at="' + key + '"]')) continue;
+    const line = document.createElement('div');
+    line.dataset.at = key;
+    line.textContent = clockOf(entry) + '  ' + (KIND_WORDS[entry.kind] || entry.kind)
+      + (entry.score ? ' ' + Math.round(entry.score * 100) + '%' : '');
+    line.style.animationDelay = '-' + Math.max(0, now - entry.time).toFixed(2) + 's';
+    log.append(line);        // appended in newest-first order, so the newest sits on top
+  }
+}
+
+// --- the detector's boxes, over the live picture -----------------------------
+// The stream is MJPEG, so there is no metadata channel to carry boxes with the
+// frames: the page reads the last look from /status and draws the boxes over the
+// picture itself. That makes them up to a second old (a third of a second while an
+// event is open), so they are dropped rather than drawn when they go stale - a box
+// left over a person who has walked on is worse than no box.
+
+function pictureRect(viewWidth, viewHeight, resolution, crop = false) {
+  /* Where the picture sits in its frame: same aspect, centred, either whole inside
+     it or cropped to fill it. Boxes are fractions of the picture, so they only land
+     if this is right. */
+  const parts = String(resolution || '').split('x').map(Number);
+  const pictureWidth = parts[0], pictureHeight = parts[1];
+  if (!pictureWidth || !pictureHeight || !viewWidth || !viewHeight) return null;
+  const scale = (crop ? Math.max : Math.min)(viewWidth / pictureWidth, viewHeight / pictureHeight);
+  const width = pictureWidth * scale, height = pictureHeight * scale;
+  return {left: (viewWidth - width) / 2, top: (viewHeight - height) / 2, width, height};
+}
+
+const BOX_FRESH_SECONDS = 2.5;
+
+// Remembered per browser rather than per installation: whether you want boxes on
+// your screen is your choice, not the file's.
+let showBoxes = OVERLAY;
+try {
+  const kept = localStorage.getItem('tapo.boxes');
+  if (kept !== null) showBoxes = kept === '1';
+} catch { /* private mode */ }
+
+function paintBoxesSwitch() {
+  const control = document.getElementById('boxes');
+  control.disabled = notificationsPaused();
+  control.checked = showBoxes;
+}
+document.getElementById('boxes').addEventListener('change', event => {
+  showBoxes = event.target.checked;
+  try { localStorage.setItem('tapo.boxes', showBoxes ? '1' : '0'); } catch { /* private */ }
+  for (const tile of tiles.values()) tile.boxesDrawn = '';    // redraw from scratch
+  zoomView.boxesDrawn = '';
+});
+
+function pill(cam) {
+  const node = document.createElement('div');
+  node.className = 'pill';
+  const operation = document.createElement('span');
+  operation.className = 'rec';
+  operation.setAttribute('role', 'img');
+  operation.hidden = true;
+  const state = document.createElement('span');
+  state.className = 'state';
+  state.hidden = true;
+  const name = document.createElement('span');
+  name.textContent = cam ? cam.name : '';
+  node.append(operation, name, state);
+  return {node, operation, name, state};
+}
+
+// Say nothing while the picture is live; otherwise say what is happening.
+function paintState(node, lane) {
+  node.hidden = lane.state === 'live';
+  node.classList.toggle('bad', lane.state === 'error');
+  node.textContent = lane.state === 'error' ? 'Offline'
+    : lane.state === 'reconnecting' ? 'Reconnecting…' : 'Connecting…';
+  node.title = lane.error || '';
+}
+
+const zoomPill = pill(null);
+const zoomView = {img: zoomImg, boxes: document.getElementById('zoomboxes'), boxesDrawn: '',
+                  revision: null, generation: null, operation: zoomPill.operation, state: zoomPill.state, ptz: null};
+zoomBox.append(zoomPill.node);
+
+// Unseen MJPEG still costs decoding, JPEG encoding and browser painting.
+// Suspend only display leases; recording/recognition keep their own consumers.
+function syncStream(view, lane, active, force = false) {
+  if (!active || document.hidden) {
+    if (view.streaming) {
+      view.img.src = BLANK;
+      view.streaming = false;
+      view.generation = null;
+    }
+    return;
+  }
+  if (force || !view.streaming) {
+    view.generation = null;
+    view.streaming = true;
+    view.img.src = src(view.cam.id, lane);
+  }
+}
+
+function syncStreams(force = false) {
+  for (const tile of tiles.values()) syncStream(tile, tile.lane, !zoomed, force);
+  syncStream(zoomView, 'full', Boolean(zoomed), force);
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) stopPtzHolds();
+  syncStreams();
+  if (!document.hidden) poll();
+});
+addEventListener('pagehide', () => {
+  for (const tile of tiles.values()) syncStream(tile, tile.lane, false);
+  syncStream(zoomView, 'full', false);
+});
+addEventListener('pageshow', event => {
+  if (event.persisted) {
+    syncStreams();
+    poll();
+  }
+});
+
+function renderBoxes(tile, look, resolution, scores, now) {
+  const box = tile.boxes;
+  if (!box) return;
+  if (notificationsPaused() || !recognition.running || !tile.cam || tile.cam.image_recognition_active !== true
+      || !showBoxes || !look || !look.last_boxes || !look.last_boxes.length
+      || now - look.last_boxes_at > BOX_FRESH_SECONDS) {
+    if (box.childElementCount) box.textContent = '';
+    tile.boxesDrawn = "";
+    return;
+  }
+  const crop = tile !== zoomView && cropped();
+  const rect = pictureRect(tile.img.clientWidth, tile.img.clientHeight, resolution, crop);
+  if (!rect) return;
+  const key = rect.left + ',' + rect.top + ',' + rect.width + ',' + rect.height + '|'
+    + JSON.stringify(look.last_boxes) + '|' + JSON.stringify(scores);
+  if (key === tile.boxesDrawn) return;          // nothing changed: do not disturb the DOM
+  tile.boxesDrawn = key;
+  box.textContent = '';
+  box.style.left = rect.left + 'px';
+  box.style.top = rect.top + 'px';
+  box.style.width = rect.width + 'px';
+  box.style.height = rect.height + 'px';
+  for (const item of look.last_boxes) {
+    const at = (scores || {})[item.class];
+    const shown = document.createElement('div');
+    if (at !== undefined && item.score >= at) shown.className = 'ring';
+    shown.style.left = (item.box[0] * 100) + '%';
+    shown.style.top = (item.box[1] * 100) + '%';
+    shown.style.width = (item.box[2] * 100) + '%';
+    shown.style.height = (item.box[3] * 100) + '%';
+    const tag = document.createElement('b');
+    tag.textContent = item.class + ' ' + Math.round(item.score * 100) + '%'
+      + (at !== undefined && item.score >= at ? ' · rings' : '');
+    shown.append(tag);
+    box.append(shown);
+  }
+}
+
+for (const cam of CAMS) {
+  const el = document.createElement('figure');
+  el.className = 'tile frame';
+  const arm = on => { el.draggable = on && !inFocus(); };
+  const img = document.createElement('img');
+  img.alt = cam.name;
+  img.draggable = false;
+  const view = document.createElement('span');
+  view.className = 'view';
+  const boxes = document.createElement('span');
+  boxes.className = 'boxes';
+  view.append(img, boxes);
+
+  const label = pill(cam);
+  const picker = document.createElement('select');
+  picker.title = 'Show another camera here';
+  picker.setAttribute('aria-label', 'Camera shown here');
+  for (const other of CAMS) picker.add(new Option(other.name, other.id, false, other.id === cam.id));
+  picker.addEventListener('change', () => {
+    const wanted = picker.value;
+    picker.value = cam.id;      // this tile keeps its own camera, it just moves with it
+    if (inFocus()) showLarge(wanted);
+    else swapCameras(wanted, cam.id);
+  });
+  label.name.replaceWith(picker);
+  const alert = document.createElement('span');
+  alert.className = 'alert';
+  alert.hidden = true;
+  const hearing = document.createElement('span');
+  hearing.title = 'Listening to this camera';
+  hearing.hidden = true;
+  hearing.append(iconNode('volume'));
+  label.node.append(alert, hearing);
+
+  const missing = document.createElement('div');
+  missing.className = 'missing';
+  missing.hidden = true;
+  const missingNote = document.createElement('span');
+  missingNote.textContent = 'No picture from ' + cam.name;
+  const findButton = document.createElement('button');
+  findButton.type = 'button';
+  findButton.textContent = 'Find camera';
+  findButton.title = 'Scan the network, in case this camera has a new address';
+  findButton.addEventListener('click', rescan);
+  missing.append(missingNote, findButton);
+  const log = document.createElement('div');
+  log.className = 'tilelog';
+
+  const tile = {cam, el, img, boxes, alert, hearing, missing, log, picker, arm, operation: label.operation,
+                state: label.state, info: '', lane: laneFor(cam, CAMS.indexOf(cam)), sound: {volume: 0.7, muted: true},
+                generation: null, revision: null, failed: false, boxesDrawn: ''};
+  tiles.set(cam.id, tile);
+  tile.ptz = ptzControls(cam, el);
+  const tools = document.createElement('div');
+  tools.className = 'tools';
+  tools.append(toolButton('enlarge-main', 'focus', 'Show ' + cam.name + ' large', () => showLarge(cam.id)),
+    ...listenControls(tile), bellButton(cam), tile.ptz.toggle, cameraSettingsButton(cam),
+    toolButton('expand', 'expand', 'Fill the window with ' + cam.name, () => openZoom(cam)));
+  el.append(view, log, missing, label.node, tile.ptz.pad, tools);
+
+  const onControl = target => target.closest('.tools, .ptz button, .missing, .pill select');
+  el.addEventListener('click', event => {
+    if (dragged || (onControl(event.target) && !(inFocus() && cam.id !== mainId && event.target === picker))) return;
+    if (inFocus() && cam.id !== mainId) showLarge(cam.id);
+    else openZoom(cam);
+  });
+  // a control must not start a tile drag
+  for (const type of ['pointerdown', 'focusin']) el.addEventListener(type, event => { if (onControl(event.target)) arm(false); });
+  for (const type of ['pointerup', 'pointerleave', 'focusout']) el.addEventListener(type, () => arm(true));
+
+  el.addEventListener('dragstart', event => {
+    dragged = cam;
+    el.classList.add('dragging');
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', cam.id);   // Firefox needs payload to start a drag
+  });
+  el.addEventListener('dragend', () => {
+    el.classList.remove('dragging');
+    clearDropTargets();
+    dragged = null;
+  });
+  el.addEventListener('dragover', event => {
+    if (dragged && dragged.id !== cam.id) {
+      event.preventDefault();                            // allow the drop
+      event.dataTransfer.dropEffect = 'move';
+      el.classList.add('drop-target');
+    }
+  });
+  el.addEventListener('dragleave', () => el.classList.remove('drop-target'));
+  el.addEventListener('drop', event => {
+    event.preventDefault();
+    el.classList.remove('drop-target');
+    if (!dragged || dragged.id === cam.id) return;
+    swapCameras(dragged.id, cam.id);
+  });
+  grid.append(el);
+}
+
+// --- grid layouts -----------------------------------------------------------
+// There are no fixed shapes. A layout says how many pictures are large; the others go
+// beside them, below them, or both. Every such plan is tried, and the one that shows the
+// pictures best in this window wins, so a wide screen and a narrow window each get theirs.
+// Sizes in a plan: a large picture is 1 wide and 1 high, because all pictures are 16:9.
+
+// `count` pictures in rows, with a last row that is not full in the middle of `width`.
+function pictureRows(count, columns, size, left, top, width) {
+  return Array.from({length: count}, (_, index) => {
+    const row = Math.floor(index / columns), inRow = Math.min(columns, count - row * columns);
+    return {x: left + (width - inRow * size) / 2 + (index % columns) * size, y: top + row * size, size};
+  });
+}
+
+function gridPlans(count, large) {
+  if (!large) {
+    return Array.from({length: count}, (_, index) => index + 1).map(columns => ({
+      width: columns, height: Math.ceil(count / columns), places: pictureRows(count, columns, 1, 0, 0, columns)}));
+  }
+  const plans = [], others = count - large;
+  const limit = large === 1 ? 1 / 2 : 2 / 3;      // a small picture stays clearly smaller
+  for (const across of large === 1 ? [1] : [2, 1]) {
+    const down = large / across;
+    for (let beside = 0; beside <= others; beside++) {
+      const below = others - beside;
+      for (const columns of beside ? [1, 2] : [0]) for (const rows of below ? [1, 2] : [0]) {
+        if (columns > beside || rows > below) continue;
+        const places = pictureRows(large, across, 1, 0, 0, across);
+        let width = across, height = down;
+        if (beside) {
+          const lines = Math.ceil(beside / columns), size = Math.min(limit, down / lines);
+          places.push(...pictureRows(beside, columns, size, across, (down - lines * size) / 2, columns * size));
+          width += columns * size;
+        }
+        if (below) {
+          const inRow = Math.ceil(below / rows), size = Math.min(limit, width / inRow);
+          places.push(...pictureRows(below, inRow, size, 0, down, width));
+          height += Math.ceil(below / inRow) * size;
+        }
+        plans.push({width, height, places});
+      }
+    }
+  }
+  return plans;
+}
+
+// Where each picture goes, the large ones first. `fill` stretches the places over the
+// whole window; the pictures are cropped to fit them.
+function arrange(count, large, width, height, fill) {
+  let best = null;
+  for (const plan of gridPlans(count, large)) {
+    const unit = Math.min(width / plan.width, height * 16 / 9 / plan.height);
+    const covered = places => places.reduce((sum, place) => sum + (place.size * unit) ** 2 * 9 / 16, 0) / (width * height);
+    const sizes = plan.places.slice(large).map(place => place.size), smallest = Math.min(...sizes);
+    const score = covered(plan.places) + 0.6 * covered(plan.places.slice(0, large))
+      - (Math.max(...sizes) - smallest > 0.01 ? 0.03 : 0)                                    // uneven
+      - (large && smallest * unit < 0.19 * Math.sqrt(width * height * 16 / 9) ? 1 : 0);      // too small to be of use
+    if (!best || score > best.score + 1e-9) best = {plan, unit, score};
+  }
+  if (!best) return [];
+  const {plan, unit} = best;
+  const across = fill ? width / plan.width : unit, down = fill ? height / plan.height : unit * 9 / 16;
+  const left = (width - plan.width * across) / 2, top = (height - plan.height * down) / 2;
+  return plan.places.map(place => ({x: left + place.x * across, y: top + place.y * down,
+                                    w: place.size * across, h: place.size * down}));
+}
+
+// One large 16:9 picture with the others beside it or below it, whichever leaves it
+// larger.
+// Side pictures go into as many columns as it takes for all of them to fit.
+const GAP = 4;
+function focusLayout(width, height, others, list) {
+  let main, area;
+  if (!others && !list) {
+    const w = Math.min(width, height * 16 / 9);
+    main = {x: (width - w) / 2, y: (height - w * 9 / 16) / 2, w, h: w * 9 / 16};
+    return {main, sides: [], list: null};
+  }
+  const side = Math.max(260, Math.min(420, width - GAP - height * 16 / 9));
+  const besideWidth = Math.min(width - side - GAP, height * 16 / 9);
+  const belowWidth = Math.min(width, (height - 114) * 16 / 9);
+  const beside = besideWidth >= belowWidth;
+  if (beside) {
+    const w = besideWidth;
+    main = {x: Math.max(0, (width - side - GAP - w) / 2), y: 0, w, h: w * 9 / 16};
+    area = {x: main.x + w + GAP, y: 0, w: side, h: height};
+  } else {
+    const w = belowWidth;
+    main = {x: (width - w) / 2, y: 0, w, h: w * 9 / 16};
+    area = {x: 0, y: main.h + GAP, w: width, h: height - main.h - GAP};
+  }
+  const reserve = list && area.h >= 300 ? Math.min(190, area.h * 0.35) : 0;
+  const sides = [];
+  let bottom = area.y, right = area.x;
+  for (let cols = 1; others && cols <= others; cols++) {
+    const rows = Math.ceil(others / cols), room = area.h - reserve;
+    let w = (area.w - GAP * (cols - 1)) / cols;
+    if (cols < others && rows * (w * 9 / 16 + GAP) > room) continue;
+    w = Math.min(w, Math.max(80, room / rows - GAP) * 16 / 9);
+    const h = w * 9 / 16;
+    for (let i = 0; i < others; i++) {
+      sides.push({x: area.x + (i % cols) * (w + GAP), y: area.y + Math.floor(i / cols) * (h + GAP), w, h});
+    }
+    bottom = area.y + rows * (h + GAP);
+    right = area.x + cols * (w + GAP);
+    break;
+  }
+  const under = area.y + area.h - bottom, after = area.x + area.w - right;
+  return {main, sides, list: !list ? null
+    : under >= 80 ? {x: area.x, y: bottom, w: area.w, h: under}
+    : after >= 220 && area.h >= 80 ? {x: right, y: area.y, w: after, h: area.h} : null};
+}
+
+// Each choice is drawn as what it would do in this window.
+function paintGridChoices(width, height) {
+  for (const input of gridLayout.querySelectorAll('input')) {
+    const large = LARGE[input.value], label = input.parentNode, line = width / 24;
+    label.hidden = large >= CAMS.length;
+    if (label.hidden) continue;
+    const icon = label.querySelector('svg');
+    icon.setAttribute('viewBox', [0, 0, Math.round(width), Math.round(height)].join(' '));
+    icon.style.width = Math.round(Math.max(12, Math.min(40, 15 * width / height))) + 'px';
+    icon.replaceChildren(...arrange(CAMS.length, large, width, height, cropped()).map((place, index) => {
+      const box = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+      if (large && index >= large) box.setAttribute('class', 'rest');
+      const size = {x: place.x + line / 2, y: place.y + line / 2, width: place.w - line, height: place.h - line, rx: line / 2};
+      for (const [name, value] of Object.entries(size)) box.setAttribute(name, Math.max(0, Math.round(value)));
+      return box;
+    }));
+  }
+}
+
+const activity = document.getElementById('activity');
+// `moving` lets the pictures slide to their new places, so the eye can follow them. A
+// window being resized must not lag behind like that.
+function layout(moving = false) {
+  const width = grid.clientWidth, height = grid.clientHeight;
+  if (!width || !height) return;
+  const focus = inFocus();
+  if (moving) {
+    clearTimeout(layout.moved);
+    grid.classList.add('moving');
+    layout.moved = setTimeout(() => grid.classList.remove('moving'), 250);
+    for (const tile of tiles.values()) {          // drawn for the old size
+      tile.boxes.textContent = '';
+      tile.boxesDrawn = '';
+    }
+  }
+  grid.classList.toggle('focus', focus);
+  grid.classList.toggle('crop', cropped());
+  gridLayout.hidden = focus || CAMS.length < 2;
+  const place = (el, at) => { el.style.cssText = 'left:' + at.x + 'px;top:' + at.y + 'px;width:' + at.w + 'px;height:' + at.h + 'px'; };
+  const wasHidden = activity.hidden;
+  activity.hidden = true;
+  if (focus) {
+    const others = CAMS.filter(cam => cam.id !== mainId);
+    const plan = focusLayout(width, height, others.length, display.side_panel === 'activity');
+    if (mainId !== null) place(tiles.get(mainId).el, plan.main);
+    others.forEach((cam, index) => place(tiles.get(cam.id).el, plan.sides[index]));
+    if (plan.list) {
+      activity.hidden = false;
+      place(activity, plan.list);
+      if (wasHidden) loadActivity();
+    }
+  } else {
+    // one gap more than there is, because the last picture needs none after it
+    arrange(CAMS.length, LARGE[display.grid_layout], width + GAP, height + GAP, cropped()).forEach((at, index) => {
+      const x = Math.round(at.x), y = Math.round(at.y);
+      place(tiles.get(CAMS[index].id).el, {x, y, w: Math.round(at.x + at.w) - x - GAP, h: Math.round(at.y + at.h) - y - GAP});
+    });
+    paintGridChoices(width, height);
+  }
+  CAMS.forEach((cam, index) => {
+    const tile = tiles.get(cam.id), side = focus && cam.id !== mainId;
+    tile.el.classList.toggle('side', side);
+    tile.el.classList.toggle('small', side || (!focus && index >= LARGE[display.grid_layout] && display.grid_layout !== 'same'));
+    tile.el.title = side ? 'Click to show large' : focus || CAMS.length < 2 ? 'Click to fill the window'
+      : 'Click to fill the window, drag onto another to swap them';
+    tile.picker.tabIndex = side ? -1 : 0;
+    tile.arm(true);
+    // a camera shown larger or smaller than before switches stream
+    const wanted = laneFor(cam, index);
+    if (tile.lane !== wanted) {
+      tile.lane = wanted;
+      tile.generation = null;
+      syncStream(tile, wanted, !zoomed, true);
+    }
+  });
+}
+new ResizeObserver(() => {
+  clearTimeout(layout.timer);
+  layout.timer = setTimeout(() => layout(), 60);
+}).observe(grid);
+
+// --- recent activity ----------------------------------------------------------
+async function loadActivity() {
+  if (activity.hidden || document.hidden) return;
+  let events;
+  try {
+    const response = await fetch('/api/activity', {cache: 'no-store'});
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    events = (await response.json()).events;
+  } catch {
+    return;                       // the list already shown is better than an error in its place
+  }
+  const today = new Date().toDateString();
+  document.getElementById('activityList').replaceChildren(...events.map(event => {
+    const cam = CAMS.find(entry => entry.id === event.camera);
+    const item = document.createElement('li');
+    const row = document.createElement(event.footage ? 'a' : 'span');
+    if (event.footage) {
+      row.href = '/recordings?camera=' + encodeURIComponent(event.camera) + '&at=' + event.start;
+      row.title = 'Play this recording';
+    }
+    const dot = document.createElement('span');
+    dot.className = 'kind ' + event.kind;
+    const who = document.createElement('span');
+    who.className = 'who';
+    who.textContent = (KIND_WORDS[event.kind] || event.kind) + ', ' + (cam ? cam.name : event.camera);
+    const when = document.createElement('span');
+    when.className = 'dim small num';
+    const at = new Date(event.start * 1000);
+    when.textContent = (at.toDateString() === today ? '' : 'Yesterday ')
+      + at.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'});
+    row.append(dot, who, when);
+    item.append(row);
+    return item;
+  }));
+  document.getElementById('activityEmpty').textContent = events.length ? ''
+    : recognition.enabled ? 'Nothing in the last 24 hours.'
+    : 'Recognition is off. Turn it on under Monitoring to see people, pets and movement here.';
+}
+setInterval(loadActivity, 15000);
+document.addEventListener('visibilitychange', loadActivity);
+
+// --- one camera filling the window --------------------------------------------
+function openZoom(cam) {
+  if (zoomed) closeZoom();
+  if (ptzState(cam.id).hold) stopPtz(cam.id);
+  zoomed = cam;
+  zoomView.cam = cam;
+  paintCameraOperation(cam, zoomView.operation);
+  zoomView.state.hidden = true;
+  zoomView.revision = null;
+  zoomView.generation = null;
+  zoomView.boxesDrawn = '';
+  zoomView.boxes.textContent = '';
+  zoomPill.name.textContent = cam.name;
+  zoomView.ptz = ptzControls(cam, zoomBox);
+  const tools = document.createElement('div');
+  tools.className = 'tools';
+  tools.append(...listenControls(tiles.get(cam.id)), bellButton(cam), zoomView.ptz.toggle, cameraSettingsButton(cam),
+    toolButton('fullscreen', 'fullscreen', 'Full screen', () => (document.fullscreenElement
+      ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => notice('Full screen is not available'))),
+    toolButton('close', 'close', 'Back to all cameras (Esc)', closeZoom));
+  zoomBox.append(zoomView.ptz.pad, tools);
+  zoomBox.hidden = false;
+  syncStreams();
+}
+
+function closeZoom() {
+  if (!zoomed) return;
+  stopPtz(zoomed.id);
+  zoomed = null;
+  zoomView.ptz = null;
+  // controls left behind would look like they still drove something
+  for (const node of zoomBox.querySelectorAll('.tools, .ptz')) node.remove();
+  zoomBox.classList.remove('padopen');
+  zoomBox.hidden = true;
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  syncStreams();
+}
+
+// Reaching for a control must not close the view, which a click anywhere else does.
+zoomBox.addEventListener('click', event => {
+  if (!event.target.closest('.tools, .ptz button')) closeZoom();
+});
+addEventListener('keydown', event => {
+  if (event.key !== 'Escape') return;
+  stopPtzHolds();
+  if (cameraSettings.open) closeCameraSettings();
+  else closeZoom();
+});
+document.getElementById('reload').addEventListener('click', () => location.reload());
+document.getElementById('rescan').addEventListener('click', () => {
+  document.getElementById('viewerSettings').open = false;
+  rescan();
+});
+
+function reloadStreams() {
+  zoomView.revision = null;
+  syncStreams(true);
+}
+
+async function rescan() {
+  notice('scanning the network …', 30);
+  try {
+    const report = await (await fetch('/rescan', {
+      method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'})).json();
+    const total = report.present.length + report.missing.length;
+    notice('rescan: ' + report.present.length + '/' + total + ' found'
+           + (report.moved.length ? ', ' + report.moved.length + ' moved to a new address' : '')
+           + (report.missing.length ? ', ' + report.missing.length + ' still missing' : ''));
+  } catch {
+    notice('rescan failed', 10);
+  }
+}
+
+async function poll() {
+  if (document.hidden) return;
+  const sequence = ++pollSequence;
+  let data;
+  try {
+    data = await (await fetch('/status', {cache: 'no-store'})).json();
+  } catch {
+    serverDown = true;
+    summary.textContent = 'The viewer is not answering';
+    return;
+  }
+  if (sequence < lastPollSequence) return;
+  lastPollSequence = sequence;
+  // The server was restarted with different code: this page is stale, and a stale
+  // page is how a fixed viewer keeps showing yesterday's behaviour. Reload once,
+  // and never more often than every ten seconds.
+  if (data.build && data.build !== BUILD && Date.now() - lastBuildCheck > 10000) {
+    lastBuildCheck = Date.now();
+    summary.textContent = 'Updated, reloading…';
+    setTimeout(() => location.reload(), 250);
+    return;
+  }
+  if (!acceptOperationRevision(data) || !acceptRecognition(data.recognition)) return;
+  const outputEnabled = !notificationsPaused() && recognition.running;
+  if (serverDown) {                              // the viewer restarted: every stream is stale
+    serverDown = false;
+    reloadStreams();
+  }
+  let live = 0;
+  for (const cam of data.cameras) {
+    const tile = tiles.get(cam.id);
+    if (!tile || !acceptOperationRevision(cam)) continue;
+    acceptCameraOperation(tile.cam, cam);
+    if (recordingModeLabel(cam.recording)) tile.cam.recording = cam.recording;
+    if (recordingModeLabel(cam.effective_recording)) tile.cam.effective_recording = cam.effective_recording;
+    if (typeof cam.recording_enabled === 'boolean') {
+      tile.cam.recording_enabled = cam.recording_enabled;
+      const session = cameraSettingsSession;
+      if (session && session.camera.id === cam.id && session.loaded) {
+        session.recordingEnabled = cam.recording_enabled;
+        paintRecordingState();
+      }
+    }
+    // A startup page can beat the background ONVIF probe. Keep both pads current.
+    if (typeof cam.ptz === 'boolean' && tile.cam.ptz !== cam.ptz) {
+      if (!cam.ptz) stopPtz(cam.id);
+      tile.cam.ptz = cam.ptz;
+      tile.ptz.paint();
+      if (zoomed && zoomed.id === cam.id) zoomView.ptz.paint();
+    }
+    const lane = cam.lanes[tile.lane];
+    if (!lane) continue;
+    if (lane.state === 'live') live++;
+    paintState(tile.state, lane);
+    tile.info = lane.state === 'live' ? lane.resolution + ' · ' + Math.round(lane.fps) + ' fps' : lane.state;
+    if (lane.state === 'live') {
+      tile.failed = false;
+    } else if (lane.state === 'error' || (lane.state === 'reconnecting' && !lane.resolution)) {
+      tile.failed = true;      // a camera that never produced a frame is the missing one
+    }
+    tile.missing.hidden = !tile.failed;
+    if (cam.alerts) { // another window may have flipped one of these
+      const shown = tile.cam.alerts || {};
+      const bell = !cam.alerts.muted;
+      if (ALERT_KINDS.some(key => Boolean(shown[key]) !== Boolean(cam.alerts[key]))
+          || shown.volume !== cam.alerts.volume || tile.cam.beep !== bell
+          || JSON.stringify(shown.scores) !== JSON.stringify(cam.alerts.scores)) {
+        tile.cam.alerts = cam.alerts;
+        tile.cam.beep = bell;
+        paintAlertControls();
+      }
+    }
+    // a recent person/motion event on this camera: badge it until it ages out
+    const nowSeconds = Date.now() / 1000;
+    const cameraOutputEnabled = outputEnabled && tile.cam.image_recognition_active === true;
+    const detections = cameraOutputEnabled
+      ? (data.detections || []).filter(entry => entry.time > (tile.outputClearedAt || 0)) : [];
+    const fresh = detections.filter(entry => entry.id === cam.id
+      && nowSeconds - entry.time < 20);
+    renderTileLog(tile, detections, nowSeconds);
+    tile.alert.hidden = fresh.length === 0;
+    if (fresh.length) {
+      const latest = fresh[fresh.length - 1];
+      const dot = document.createElement('span');
+      dot.className = 'kind ' + latest.kind;
+      tile.alert.replaceChildren(dot, KIND_WORDS[latest.kind] || latest.kind);
+      tile.alert.title = 'Noticed at ' + new Date(latest.time * 1000).toLocaleTimeString();
+      tile.el.style.setProperty('--kind', 'var(--' + (['dog', 'cat'].includes(latest.kind) ? 'pet' : latest.kind) + ')');
+    }
+    tile.el.classList.toggle('alerted', fresh.length > 0);
+    if (tile.revision === null) {
+      tile.revision = cam.revision;        // baseline: never abort the first load
+    } else if (cam.revision !== tile.revision) {
+      tile.revision = cam.revision;        // this camera moved address; leave the others alone
+      tile.generation = null;
+      syncStream(tile, tile.lane, !zoomed, true);
+    }
+    if (tile.generation === null) {
+      tile.generation = lane.generation;   // baseline: never abort the first load
+    } else if (lane.generation !== tile.generation) {
+      tile.generation = lane.generation;   // the lane reconnected, restart the image
+      syncStream(tile, tile.lane, !zoomed, true);
+    }
+    const look = cameraOutputEnabled && data.detector && data.detector.cameras
+      ? data.detector.cameras[cam.id] : null;
+    renderBoxes(tile, look, lane.resolution, (tile.cam.alerts || {}).scores, nowSeconds);
+    if (zoomed && zoomed.id === cam.id && cam.lanes.hi) {
+      const hd = cam.lanes.hi;
+      const changed = (zoomView.revision !== null && zoomView.revision !== cam.revision)
+        || (zoomView.generation !== null && zoomView.generation !== hd.generation);
+      zoomView.revision = cam.revision;
+      zoomView.generation = hd.generation;
+      if (changed) syncStream(zoomView, 'full', true, true);
+      const size = hd.native || hd.resolution;
+      paintState(zoomView.state, hd);
+      if (hd.state === 'live') tile.info = (size ? size + ' · ' : '') + Math.round(hd.fps) + ' fps';
+      renderBoxes(zoomView, look, size, (tile.cam.alerts || {}).scores, nowSeconds);
+    }
+  }
+  paintCameraInfo();
+  document.getElementById('monitoringDot').hidden = !CAMS.some(cam => cam.recording_active);
+  if (!recordingPending) recordingSwitch.checked = CAMS.some(cam => cam.recording_enabled);
+  if (Date.now() > noticeUntil) {
+    summary.textContent = live === data.cameras.length ? '' : live + ' of ' + data.cameras.length + ' cameras live';
+  }
+  const link = document.getElementById('review');
+  if (link) {
+    const waiting = data.review ? data.review.unreviewed : 0;
+    link.textContent = waiting ? 'Review (' + waiting + ')' : 'Review';
+    link.title = waiting
+      ? waiting + ' event(s) waiting to be judged'
+      : 'Nothing waiting to be judged';
+  }
+}
+
+applyDisplay();
+syncStreams();
+paintRecognition();
+recognitionApi().catch(error => {
+  recognitionError.textContent = 'Could not refresh recognition: ' + error.message + '. Try a button again or reload.';
+  recognitionError.hidden = false;
+});
+poll();
+setInterval(poll, 2000);
+</script>
+</body>
+</html>

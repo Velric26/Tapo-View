@@ -1,0 +1,4 @@
+# Tools to check and to build; what the app needs is in requirements.txt.
+ruff==0.17.0
+pyright==1.1.414
+pyinstaller==6.22.3; sys_platform == "win32"

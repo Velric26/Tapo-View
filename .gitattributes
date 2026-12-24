@@ -1,0 +1,6 @@
+# Plain LF everywhere, so the files do not change when Git on Windows touches them.
+# Only cmd.exe needs CRLF.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.ico binary
+*.png binary

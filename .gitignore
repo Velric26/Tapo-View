@@ -1,0 +1,47 @@
+# --- Made by build.bat, npm and the checks ------------------------------------
+.venv/
+build/
+dist/
+node_modules/
+__pycache__/
+*.py[cod]
+.ruff_cache/
+
+# --- The app's data -----------------------------------------------------------
+# It lives in %LOCALAPPDATA%\TapoView, never here. These lines are for anyone who
+# points the app at this folder: cameras.json holds the camera accounts.
+/*.json
+!/package.json
+!/package-lock.json
+*.log
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+library/
+models/
+recordings/
+*.onnx
+
+# --- Pictures and video -------------------------------------------------------
+# What a camera saw stays out of the repository. Only the drawn pictures of the
+# README are in it.
+*.jpg
+*.jpeg
+*.png
+*.webp
+*.bmp
+*.gif
+*.mp4
+*.mkv
+*.avi
+*.mov
+!/docs/*.png
+
+# --- Editor and system --------------------------------------------------------
+Thumbs.db
+desktop.ini
+.DS_Store
+*.swp
+.idea/
+.vscode/

@@ -1,0 +1,7 @@
+opencv-python==5.0.0.93
+av==18.1.0
+numpy==2.5.3
+onnxruntime-directml==1.24.4; sys_platform == "win32"
+onnxruntime==1.30.0; sys_platform != "win32"
+tzdata==2026.5
+pywebview==6.2.1; sys_platform == "win32"

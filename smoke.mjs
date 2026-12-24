@@ -1,0 +1,196 @@
+// Checks of page logic that Python cannot reach: node --test smoke.mjs
+// They run the script text the page is served with, not a copy of it.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+
+const page = readFileSync(new URL('tapo/web/live.html', import.meta.url), 'utf8');
+
+function section(from, to) {
+  const start = page.indexOf(from), end = page.indexOf(to, start);
+  assert.ok(start >= 0 && end > start, 'live.html no longer has the section ' + from);
+  return page.slice(start, end);
+}
+
+// A camera's sound, driven through the two things a person can do: listen and mute.
+function listener(responses) {
+  const opened = [], notices = [], contexts = [];
+  const settle = () => new Promise(done => setImmediate(done));
+  class AudioContext {
+    constructor() { this.closed = false; contexts.push(this); }
+    createGain() { return {gain: {value: 0}, connect: next => next}; }
+    createScriptProcessor() { return {connect: next => next}; }
+    resume() {}
+    close() { this.closed = true; }
+  }
+  const fetch = (url, {signal}) => {
+    opened.push({url, signal});
+    return Promise.resolve((responses.shift() || endless)(signal));
+  };
+  const waits = [];
+  const setVolume = new Function('AudioContext', 'fetch', 'notice', 'setTimeout',
+    section('function listen(tile)', '// --- pan / tilt ---') + 'return setVolume;')(
+    AudioContext, fetch, text => notices.push(text), next => waits.push(next));
+  const tile = {cam: {id: 'cam 1', name: 'Door'}};
+  return {
+    tile, opened, notices, contexts,
+    set: async (volume, muted) => { setVolume(tile, volume, muted); for (let i = 0; i < 9; i++) await settle(); },
+    later: async () => { waits.splice(0).forEach(next => next()); for (let i = 0; i < 9; i++) await settle(); },
+  };
+}
+const refused = () => ({ok: false, status: 503, body: null});
+const ends = () => ({ok: true, body: {getReader: () => ({read: async () => ({done: true})})}});
+const endless = signal => ({ok: true, body: {getReader: () => ({
+  read: () => new Promise((_, fail) => signal.addEventListener('abort', () => fail(new Error('aborted')))),
+})}});
+
+test('a click that changes a button\'s icon stays a click on that button', () => {
+  const shared = readFileSync(new URL('tapo/web/shared.js', import.meta.url), 'utf8');
+  const element = () => ({
+    children: [], dataset: {}, attributes: {}, parent: null,
+    setAttribute(name, value) { this.attributes[name] = value; },
+    append(...nodes) { for (const node of nodes) { node.parent = this; this.children.push(node); } },
+    replaceChildren(...nodes) { for (const node of this.children) node.parent = null; this.children = []; this.append(...nodes); },
+    querySelector() { return this.children[0]?.children[0] ?? null; },
+  });
+  const document = {createElementNS: element, addEventListener() {}, querySelectorAll: () => []};
+  const setIcon = new Function('document', 'addEventListener', shared + ';return setIcon;')(document, () => {});
+  const button = element();
+  setIcon(button, 'muted', 'Listen');
+  const clicked = button.querySelector('use');
+  setIcon(button, 'volume', 'Listening');
+  assert.equal(clicked.attributes.href, '#i-volume');
+  assert.equal(clicked.parent?.parent, button, 'the clicked drawing left the button');
+});
+
+test('a camera that refuses sound at first is asked again until it answers', async () => {
+  const page = listener([refused, refused, endless]);
+  await page.set(0.7, false);
+  await page.later();
+  await page.later();
+  await page.later();
+  assert.equal(page.opened.length, 3);
+  assert.equal(page.notices.length, 1, 'one notice, not one per attempt');
+  assert.equal(page.tile.audio.gain.gain.value, 0.7);
+});
+
+test('sound that ends by itself comes back', async () => {
+  const page = listener([ends, endless]);
+  await page.set(0.7, false);
+  await page.later();
+  assert.equal(page.opened.length, 2);
+  assert.equal(page.notices.length, 0);
+});
+
+test('muting closes the connection and listening opens a new one', async () => {
+  const page = listener([endless, endless]);
+  await page.set(0.7, false);
+  await page.set(0.4, false);
+  assert.equal(page.opened.length, 1, 'the volume does not reconnect');
+  await page.set(0.4, true);
+  await page.later();
+  assert.ok(page.opened[0].signal.aborted && page.contexts[0].closed);
+  assert.equal(page.opened.length, 1, 'nothing reopens while muted');
+  assert.equal(page.notices.length, 0);
+  await page.set(0.4, false);
+  assert.equal(page.opened.length, 2);
+  assert.equal(page.opened[1].url, '/audio/cam%201');
+});
+
+// Grid: where the pictures go in windows of every shape.
+const arrange = new Function(section('// --- grid layouts ---', '// One large 16:9 picture with') + 'return arrange;')();
+const WINDOWS = [[2392, 1213], [3432, 1300], [1600, 820], [1200, 900], [700, 1100]];
+function everyGrid(visit) {
+  for (const [width, height] of WINDOWS) for (const fill of [false, true]) for (let count = 1; count <= 8; count++) {
+    for (const large of [0, 1, 2]) {
+      if (large && large >= count) continue;
+      visit(arrange(count, large, width, height, fill), {width, height, fill, count, large},
+        `${count} cameras, ${large} large, ${width}x${height}${fill ? ', filled' : ''}`);
+    }
+  }
+}
+
+test('one to eight cameras: every picture is in the window and none covers another', () => {
+  everyGrid((places, {width, height, count}, name) => {
+    assert.equal(places.length, count, name);
+    places.forEach((one, index) => {
+      assert.ok(one.x > -0.5 && one.y > -0.5 && one.x + one.w < width + 0.5 && one.y + one.h < height + 0.5, name);
+      for (const other of places.slice(index + 1)) {
+        const across = Math.min(one.x + one.w, other.x + other.w) - Math.max(one.x, other.x);
+        const down = Math.min(one.y + one.h, other.y + other.h) - Math.max(one.y, other.y);
+        assert.ok(across < 0.5 || down < 0.5, name);
+      }
+    });
+  });
+});
+
+test('the large pictures are the first ones, equal, and clearly larger than the rest', () => {
+  everyGrid((places, {fill, large}, name) => {
+    const sizes = places.map(place => place.w);
+    for (const size of sizes.slice(0, large || sizes.length)) assert.ok(Math.abs(size - sizes[0]) < 0.5, name);
+    for (const size of large ? sizes.slice(large) : []) assert.ok(size <= sizes[0] * 0.67, name);
+    if (!fill) for (const place of places) assert.ok(Math.abs(place.w / place.h - 16 / 9) < 0.01, name);
+  });
+});
+
+test('the window is used well: it touches two sides, and small pictures stay useful on a big screen', () => {
+  everyGrid((places, {width, height, fill, large}, name) => {
+    const right = Math.max(...places.map(place => place.x + place.w)), left = Math.min(...places.map(place => place.x));
+    const bottom = Math.max(...places.map(place => place.y + place.h)), top = Math.min(...places.map(place => place.y));
+    assert.ok(right - left > width - 1 || bottom - top > height - 1, name);
+    if (fill) assert.ok(right - left > width - 1 && bottom - top > height - 1, name);
+    if (large && width > 2000) assert.ok(Math.min(...places.map(place => place.w)) > 430, name);
+  });
+  assert.deepEqual(arrange(0, 0, 100, 100, false), [], 'no cameras yet');
+});
+
+// Swapping cameras, with a server that accepts or refuses to save.
+function gridOf(names, large, saves = true) {
+  const CAMS = [...names].map(id => ({id})), sent = [], notices = [];
+  const fetch = async (url, {body}) => { sent.push(JSON.parse(body).order.join('')); return {ok: saves}; };
+  const page = new Function('CAMS', 'fetch', 'layout', 'notice', 'inFocus', 'stopPtzHolds', 'localStorage', 'document', 'LARGE', 'display',
+    section('// Two cameras trade places', '// --- camera audio') + 'return {swapCameras, showLarge};')(
+    CAMS, fetch, () => {}, text => notices.push(text), () => false, () => {}, {getItem: () => null, setItem() {}},
+    {activeElement: null}, {same: 0, one: 1, two: 2}, {grid_layout: large});
+  return {...page, sent, notices, order: () => CAMS.map(cam => cam.id).join(''), settle: () => new Promise(done => setImmediate(done))};
+}
+
+test('two cameras trade places, and the new order is saved', async () => {
+  const page = gridOf('abcd', 'one');
+  await page.swapCameras('a', 'c');
+  assert.equal(page.order(), 'cbad');
+  assert.deepEqual(page.sent, ['cbad']);
+  await page.swapCameras('a', 'a');
+  assert.equal(page.sent.length, 1, 'a camera on its own place changes nothing');
+});
+
+test('an order that cannot be saved goes back on screen too', async () => {
+  const page = gridOf('abcd', 'one', false);
+  await page.swapCameras('a', 'c');
+  assert.equal(page.order(), 'abcd');
+  assert.match(page.notices.join(), /could not be saved/);
+  const both = [page.swapCameras('a', 'c'), page.swapCameras('b', 'd')];
+  await Promise.all(both);
+  assert.equal(page.order(), 'abcd', 'also after two quick ones');
+});
+
+test('"Show large" takes the large place; with two, two clicks choose both', async () => {
+  const one = gridOf('abcd', 'one');
+  for (const id of 'cb') { one.showLarge(id); await one.settle(); }
+  assert.equal(one.order()[0], 'b');
+  const two = gridOf('abcd', 'two');
+  for (const id of 'cd') { two.showLarge(id); await two.settle(); }
+  assert.deepEqual([...two.order().slice(0, 2)].sort(), ['c', 'd']);
+});
+
+test('eight pictures leave the page free connections, under either name of this PC', () => {
+  for (const hostname of ['127.0.0.1', 'localhost']) {
+    const own = 'http://' + hostname + ':8765';
+    const src = new Function('CAMS', 'location', section('// A browser opens six connections', 'const clearDropTargets') + 'return src;')(
+      [...'abcdefgh'].map(id => ({id})), {hostname, host: hostname + ':8765'});
+    const names = [...'abcdefgh'].map(id => new URL(src(id, 'lo'), own).origin);
+    assert.ok(names.filter(name => name === own).length <= 3, 'status, sound and saving need the others');
+    assert.ok(names.filter(name => name !== own).length <= 6);
+    assert.deepEqual([...new Set(names)].sort(), ['http://127.0.0.1:8765', 'http://localhost:8765']);
+  }
+});

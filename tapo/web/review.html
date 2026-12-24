@@ -1,0 +1,755 @@
+<!doctype html>
+<html lang="en" data-theme="__THEME__">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Review - Tapo Cameras</title>
+<link rel="icon" href="/favicon.ico">
+<style>
+__THEME_CSS__
+  :root { --live:var(--pet); --pick:var(--person); }
+  header { position:sticky; top:0; z-index:5; background:var(--bg); }
+  header .topbar { height:44px; }
+  .spacer { margin-left:auto; }
+  .review-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:0 14px 8px; }
+  .counts { color:var(--dim); font-variant-numeric:tabular-nums; }
+  #counts { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  button.on { background:var(--text); color:var(--bg); }
+  #bulk { display:flex; gap:8px; align-items:center; padding:8px 16px; background:var(--panel);
+          border-bottom:1px solid var(--line); }
+  #bulk[hidden] { display:none; }
+  main { padding:14px 16px 40px; }
+  #grid { display:grid; gap:10px; grid-template-columns:repeat(auto-fill, minmax(210px, 1fr)); }
+  figure { margin:0; background:var(--panel); border:1px solid var(--line); border-radius:8px;
+           overflow:hidden; cursor:pointer; position:relative; }
+  figure.selected { border-color:var(--pick); box-shadow:0 0 0 2px var(--line); }
+  figure.focus { border-color:var(--live); }
+  figure img { display:block; width:100%; aspect-ratio:16/9; object-fit:cover; background:#000; }
+  figcaption { padding:7px 9px; font-size:12px; }
+  .row1 { display:flex; gap:6px; align-items:center; }
+  .cam { font-weight:600; }
+  .when { color:var(--dim); margin-left:auto; font-variant-numeric:tabular-nums; }
+  .row2 { color:var(--dim); margin-top:3px; font-variant-numeric:tabular-nums; }
+  .chips { display:flex; flex-wrap:wrap; gap:4px; margin-top:5px; min-height:16px; }
+  .chip { font-size:11px; padding:1px 6px; border-radius:9px; background:var(--raised); border:1px solid var(--line); }
+  .chip.person { border-color:var(--person); }
+  .chip.dog { border-color:var(--pet); }
+  .chip.cat { border-color:var(--pet); }
+  .chip.none { border-color:var(--none); }
+  .chip.uncertain { border-color:#a371f7; }
+  .done { position:absolute; top:6px; right:6px; background:var(--chip); border:1px solid var(--line);
+          border-radius:6px; padding:1px 6px; font-size:11px; color:var(--live); }
+  .audit { position:absolute; top:6px; left:6px; background:var(--chip); border:1px solid var(--line);
+           border-radius:6px; padding:1px 6px; font-size:11px; color:var(--dim); }
+  #detail { position:fixed; inset:auto 0 0 0; max-height:74vh; overflow:auto; background:var(--panel);
+            border-top:2px solid var(--line); box-shadow:0 -10px 30px #000a; padding:12px 16px 18px; z-index:6; }
+  #detail[hidden] { display:none; }
+  #detail .head { display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  #detail .meta { color:var(--dim); font-variant-numeric:tabular-nums; }
+  #stage { display:flex; gap:12px; margin-top:10px; align-items:flex-start; flex-wrap:wrap; }
+  #stage img { max-height:46vh; max-width:min(70vw, 1100px); background:#000; border:1px solid var(--line);
+               border-radius:6px; }
+  #frame { position:relative; display:inline-block; line-height:0; }
+  #frame .box { position:absolute; border:2px solid #56d364; border-radius:3px; box-sizing:border-box;
+                pointer-events:none; }
+  #frame .box b { position:absolute; top:-1.35em; left:-2px; font:600 11px/1.35 system-ui, sans-serif;
+                  background:#56d364; color:#07130a; padding:1px 4px; border-radius:3px; white-space:nowrap; }
+  .guess { color:var(--dim); font-size:12px; font-style:italic; margin-top:3px; }
+  #side { min-width:230px; flex:1; }
+  .labelrow { display:flex; flex-wrap:wrap; gap:6px; margin:6px 0 12px; }
+  .hist { color:var(--dim); font-size:12px; }
+  .hist div { padding:1px 0; }
+  kbd { background:var(--raised); border:1px solid var(--line); border-radius:4px; padding:1px 5px; font-size:11px; }
+  .hint { color:var(--dim); font-size:12px; margin-top:10px; }
+  .empty { color:var(--dim); padding:30px 4px; }
+</style>
+</head>
+<body>
+__ICONS__
+<header>
+  <div class="topbar"><h1 class="sr">Review</h1>
+  __NAV__
+  <span class="counts" id="counts"></span></div>
+  <div class="review-toolbar">
+  <select id="fcam" title="Camera"></select>
+  <select id="fstate" title="Lighting">
+    <option value="">any lighting</option>
+    <option value="day">day</option>
+    <option value="ir">ir</option>
+    <option value="lights">lights</option>
+  </select>
+  <select id="freview" title="Judged">
+    <option value="">all events</option>
+    <option value="no">not yet judged</option>
+    <option value="yes">judged</option>
+  </select>
+  <select id="fkind" title="Why it was kept">
+    <option value="">motion and audits</option>
+    <option value="motion">something moved</option>
+    <option value="audit">audit window</option>
+  </select>
+  <select id="flabel" title="Labelled">
+    <option value="">any label</option>
+    <option value="person">person</option>
+    <option value="dog">dog</option>
+    <option value="cat">cat</option>
+    <option value="none">nothing present</option>
+    <option value="uncertain">uncertain</option>
+  </select>
+  <select id="forder" title="Order">
+    <option value="newest">newest first</option>
+    <option value="oldest">oldest first</option>
+    <option value="biggest">most frames</option>
+    <option value="smallest">fewest frames</option>
+  </select>
+  <span class="spacer"></span>
+  <button id="prev" title="Previous page">&#8592;</button>
+  <span class="counts" id="page"></span>
+  <button id="next" title="Next page">&#8594;</button>
+  <button id="undo" title="Undo the last judgement (Z)">Undo</button>
+  <button id="reload" title="Reload (R)">Reload</button>
+  </div>
+</header>
+
+<div id="bulk" hidden>
+  <strong id="bulkcount"></strong>
+  <span class="labelrow" id="bulklabels" style="margin:0"></span>
+  <button id="bulkreviewed">Mark reviewed</button>
+  <button id="bulkclear">Clear selection</button>
+</div>
+
+<main>
+  <div id="grid"></div>
+  <div id="empty" class="empty" hidden></div>
+</main>
+
+<div id="detail" hidden>
+  <div class="head">
+    <strong id="dname"></strong>
+    <span class="meta" id="dmeta"></span>
+    <span class="spacer"></span>
+    <button id="dmotion">Motion (M)</button>
+    <button id="dhd">HD still (H)</button>
+    <button id="dclose">Close (Esc)</button>
+  </div>
+  <div id="stage">
+    <div id="frame"><img id="dimg" alt=""></div>
+    <div id="side">
+      <div class="meta">What is in this event?</div>
+      <div class="labelrow" id="dlabels"></div>
+      <div><button id="ddone">Mark reviewed and next (Enter)</button></div>
+      <div class="hist" id="dhist"></div>
+      <div class="hint">
+        Judging is explicit: an event nobody has opened stays unjudged. Keys:
+        <kbd>1</kbd> person <kbd>2</kbd> dog <kbd>3</kbd> cat <kbd>4</kbd> nothing
+        <kbd>5</kbd> uncertain, <kbd>Enter</kbd> reviewed and next, <kbd>J</kbd>/<kbd>K</kbd>
+        move, <kbd>X</kbd> select, <kbd>A</kbd> select the page, <kbd>Z</kbd> undo.
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>__SHARED_JS__</script>
+<script>
+const LABEL_WORDS = ['person', 'dog', 'cat', 'none', 'uncertain'];
+const LABEL_KEYS = { '1': 'person', '2': 'dog', '3': 'cat', '4': 'none', '5': 'uncertain' };
+const PAGE = 48;
+
+const state = {
+  events: [], total: 0, offset: 0, order: 'newest', summary: null,
+  filters: { camera: '', state: '', reviewed: '', labels: '', kind: '' },
+  selection: new Set(), focus: 0, detail: null, detailLabels: [], detailReviewed: false,
+  playback: null, playbackIndex: 0, showHd: false,
+  listRequest: 0, detailRequest: 0, predictionTimes: [],
+  saves: new Map(), advancing: null, detailLoading: false,
+  writeTail: Promise.resolve(), writeVersion: 0,
+};
+
+const $ = id => document.getElementById(id);
+const esc = value => String(value == null ? '' : value);
+
+function remembered() {
+  try { return JSON.parse(localStorage.getItem('tapo.review') || '{}'); } catch { return {}; }
+}
+function remember() {
+  const keep = { filters: state.filters, order: state.order, offset: state.offset };
+  try { localStorage.setItem('tapo.review', JSON.stringify(keep)); } catch { /* private mode */ }
+}
+
+async function api(path, options) {
+  const response = await fetch(path, { cache: 'no-store', ...(options || {}) });
+  const type = response.headers.get('content-type') || '';
+  const body = type.includes('json') ? await response.json() : null;
+  if (!response.ok) throw new Error((body && body.error) || ('HTTP ' + response.status));
+  return body;
+}
+
+// Only mutations belong in this queue. A presentation GET must never hold up
+// Undo or bulk edits while it waits for those same mutations to finish.
+function queueWrite(write) {
+  ++state.writeVersion;
+  const task = state.writeTail.then(write);
+  state.writeTail = task.catch(() => {});
+  return task;
+}
+
+async function readAfterWrites(path) {
+  for (;;) {
+    const version = state.writeVersion;
+    await state.writeTail;
+    if (version !== state.writeVersion) continue;
+    const result = await api(path);
+    if (version === state.writeVersion) return result;
+  }
+}
+
+function pendingJudgement(event) {
+  let saved = state.saves.get(event.id);
+  if (!saved) {
+    saved = { labels: event.labels ? JSON.parse(event.labels) : [],
+      review: event.review, version: 0, pending: 0 };
+    state.saves.set(event.id, saved);
+  }
+  return saved;
+}
+
+function finishJudgement(id, saved) {
+  --saved.pending;
+  if (!saved.pending && state.saves.get(id) === saved) state.saves.delete(id);
+}
+
+function page() {
+  const query = new URLSearchParams({ limit: PAGE, offset: state.offset, order: state.order });
+  for (const [key, value] of Object.entries(state.filters)) if (value) query.set(key, value);
+  return query.toString();
+}
+
+async function load(keepFocus) {
+  const request = ++state.listRequest;
+  const query = page();
+  if (!keepFocus) state.focus = 0;
+  const data = await readAfterWrites('/api/events?' + query);
+  if (request !== state.listRequest || query !== page()) return false;
+  state.events = data.events;
+  state.total = data.total;
+  state.summary = data.summary;
+  if (state.focus >= state.events.length) state.focus = Math.max(0, state.events.length - 1);
+  render();
+  remember();
+  return true;
+}
+
+function seconds(event) {
+  return Math.max(1, Math.round((event.ended || event.started) - event.started));
+}
+function eventTime(event) {
+  return new Date(event.started * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
+function dayOf(event) { return new Date(event.started * 1000).toLocaleDateString(); }
+
+function renderFilters() {
+  const cameras = (state.summary && state.summary.cameras) || [];
+  const cam = $('fcam');
+  const wanted = ['', ...cameras].join('|');
+  if (cam.dataset.options !== wanted) {
+    cam.dataset.options = wanted;
+    cam.textContent = '';
+    for (const id of ['', ...cameras]) {
+      const option = document.createElement('option');
+      option.value = id;
+      option.textContent = id || 'all cameras';
+      cam.append(option);
+    }
+  }
+  cam.value = state.filters.camera;
+  $('fstate').value = state.filters.state;
+  $('freview').value = state.filters.reviewed;
+  $('fkind').value = state.filters.kind;
+  $('flabel').value = state.filters.labels;
+  $('forder').value = state.order;
+  const summary = state.summary || { total: 0, unreviewed: 0, reviewed: 0, nothing: 0 };
+  $('counts').textContent = summary.total
+    ? `${summary.total} event${summary.total === 1 ? '' : 's'}, ${summary.unreviewed} not yet judged`
+      + (summary.nothing ? `, ${summary.nothing} judged empty` : '')
+      + (summary.audit && summary.audit.total
+          ? ` · ${summary.audit.total} audit${summary.audit.total === 1 ? '' : 's'}`
+            + (summary.audit.reviewed
+                ? `, ${summary.audit.person} of ${summary.audit.reviewed} judged with a person`
+                : '')
+          : '')
+    : 'nothing collected yet';
+}
+
+function chip(word) {
+  const span = document.createElement('span');
+  span.className = 'chip ' + word;
+  span.textContent = word;
+  return span;
+}
+
+function guessLine(event) {
+  const seen = event.prediction || {};
+  const words = Object.keys(seen).sort((a, b) => seen[b] - seen[a]);
+  if (!words.length) return null;
+  const line = document.createElement('div');
+  line.className = 'guess';
+  line.textContent = 'detector: ' + words.map(word => `${word} ${Math.round(seen[word] * 100)}%`).join(', ');
+  line.title = 'What the detector saw while this event was open. It is not a judgement '
+    + 'and it never becomes one by itself.';
+  return line;
+}
+
+function card(event, index) {
+  const figure = document.createElement('figure');
+  figure.className = (state.selection.has(event.id) ? 'selected ' : '') + (index === state.focus ? 'focus' : '');
+  const image = document.createElement('img');
+  image.loading = 'lazy';
+  image.src = '/api/event/' + encodeURIComponent(event.id) + '/thumb';
+  image.alt = '';
+  const caption = document.createElement('figcaption');
+  const row1 = document.createElement('div');
+  row1.className = 'row1';
+  const name = document.createElement('span');
+  name.className = 'cam';
+  name.textContent = esc(event.name || event.camera);
+  const when_ = document.createElement('span');
+  when_.className = 'when';
+  when_.textContent = eventTime(event);
+  row1.append(name, when_);
+  const row2 = document.createElement('div');
+  row2.className = 'row2';
+  row2.textContent = event.kind === 'audit'
+    ? `${seconds(event)}s  ${event.frames} frame(s)  motion during it ${(event.motion * 100).toFixed(1)}%  ${event.state || '?'}`
+    : `${seconds(event)}s  ${event.frames} lo  ${event.hd_frames} hd  `
+      + `${(event.motion * 100).toFixed(1)}%  ${event.state || '?'}`
+      + (event.merged ? `  +${event.merged} repeat` : '');
+  const chips = document.createElement('div');
+  chips.className = 'chips';
+  for (const word of (event.labels ? JSON.parse(event.labels) : [])) chips.append(chip(word));
+  caption.append(row1, row2, chips);
+  const guess = guessLine(event);
+  if (guess) caption.append(guess);
+  figure.append(image, caption);
+  if (event.kind === 'audit') {
+    const audit = document.createElement('span');
+    audit.className = 'audit';
+    audit.textContent = 'audit';
+    audit.title = 'Taken on a clock, not because anything moved. This is how the queue '
+      + 'finds what motion never noticed.';
+    figure.append(audit);
+  }
+  if (event.review === 'reviewed') {
+    const done = document.createElement('span');
+    done.className = 'done';
+    done.textContent = 'reviewed';
+    figure.append(done);
+  }
+  figure.addEventListener('click', click => {
+    if (click.target.closest('button')) return;
+    state.focus = index;
+    openDetail(event);
+  });
+  return figure;
+}
+
+function render() {
+  renderFilters();
+  const grid = $('grid');
+  grid.textContent = '';
+  state.events.forEach((event, index) => grid.append(card(event, index)));
+  const empty = $('empty');
+  if (!state.events.length) {
+    empty.hidden = false;
+    empty.textContent = state.total
+      ? 'No events match these filters.'
+      : 'Nothing has been collected yet. Turn on "collect" in the camera settings and events will appear here.';
+  } else {
+    empty.hidden = true;
+  }
+  $('page').textContent = state.total
+    ? `${state.offset + 1}-${Math.min(state.offset + state.events.length, state.total)} of ${state.total}`
+    : '0 of 0';
+  $('prev').disabled = state.offset === 0;
+  $('next').disabled = state.offset + PAGE >= state.total;
+
+  const bulk = $('bulk');
+  bulk.hidden = state.selection.size === 0;
+  $('bulkcount').textContent = `${state.selection.size} selected`;
+  const bulkLabels = $('bulklabels');
+  bulkLabels.textContent = '';
+  for (const word of LABEL_WORDS) {
+    const button = document.createElement('button');
+    button.textContent = word;
+    button.addEventListener('click', () => applyBulk([word], null));
+    bulkLabels.append(button);
+  }
+  const clear = document.createElement('button');
+  clear.textContent = 'clear labels';
+  clear.addEventListener('click', () => applyBulk([], null));
+  bulkLabels.append(clear);
+}
+
+async function openDetail(event) {
+  const request = ++state.detailRequest;
+  const saved = state.saves.get(event.id);
+  state.detail = event;
+  state.detailLoading = true;
+  state.detailLabels = saved && saved.pending ? [...saved.labels]
+    : (event.labels ? JSON.parse(event.labels) : []);
+  state.detailReviewed = (saved && saved.pending ? saved.review : event.review) === 'reviewed';
+  state.predictionTimes = [];
+  state.showHd = false;
+  $('detail').hidden = false;
+  $('dname').textContent = esc(event.name || event.camera);
+  $('dmeta').textContent = metaLine(event);
+  renderDetailLabels();
+  renderHistory();
+  startPlayback();
+  // Only the still-open panel may consume this event's response.
+  const detail = await readAfterWrites('/api/event/' + encodeURIComponent(event.id));
+  if (request !== state.detailRequest || !state.detail || state.detail.id !== event.id) return;
+  state.detailLoading = false;
+  state.detail = detail.event;
+  state.detailLabels = detail.event.labels ? JSON.parse(detail.event.labels) : [];
+  state.detailReviewed = detail.event.review === 'reviewed';
+  indexPredictions(detail.predictions || []);
+  $('dname').textContent = esc(detail.event.name || detail.event.camera);
+  $('dmeta').textContent = metaLine(detail.event);
+  renderDetailLabels();
+  renderHistory();
+  startPlayback();
+}
+
+function metaLine(event) {
+  if (event.kind === 'audit') {
+    return `${dayOf(event)} ${eventTime(event)}  taken on a clock, not on motion  `
+      + `${event.frames} frame(s), ${(event.motion * 100).toFixed(1)}% motion during it  `
+      + `${event.state || '?'}`;
+  }
+  return `${dayOf(event)} ${eventTime(event)}  ${seconds(event)}s  `
+    + `${event.frames} context frames, ${event.hd_frames} HD  ${(event.motion * 100).toFixed(1)}% motion`
+    + (event.merged ? `  absorbed ${event.merged} repeat(s)` : '');
+}
+
+function renderDetailLabels() {
+  const row = $('dlabels');
+  row.textContent = '';
+  for (const word of LABEL_WORDS) {
+    const button = document.createElement('button');
+    button.textContent = word;
+    button.className = state.detailLabels.includes(word) ? 'on' : '';
+    button.disabled = state.detailLoading;
+    button.addEventListener('click', () => toggleLabel(word));
+    row.append(button);
+  }
+  $('ddone').textContent = state.detailReviewed ? 'Reviewed - next (Enter)' : 'Mark reviewed and next (Enter)';
+  $('ddone').disabled = state.detailLoading;
+}
+
+function renderHistory() {
+  const history = (state.detail && state.detail.revisions) || [];
+  $('dhist').textContent = '';
+  for (const revision of history.slice(0, 5)) {
+    const line = document.createElement('div');
+    const when_ = new Date(revision.at * 1000).toLocaleTimeString();
+    line.textContent = `${when_}  ${revision.source}: `
+      + `${(revision.labels ? JSON.parse(revision.labels).join('+') : 'no change')}`
+      + `${revision.review ? ' (' + revision.review + ')' : ''}`
+      + `${revision.undone ? '  [undone]' : ''}`;
+    $('dhist').append(line);
+  }
+  if (!history.length) $('dhist').textContent = 'no judgement yet';
+}
+
+function startPlayback() {
+  stopPlayback();
+  const event = state.detail;
+  if (!event) return;
+  const lane = state.showHd ? 'hi' : 'lo';
+  const frames = (event.frames_list || []).filter(frame => frame.lane === lane);
+  const source = frames.length
+    ? frames.map((frame, index) => '/api/event/' + encodeURIComponent(event.id) + '/frame?lane=' + lane
+        + '&i=' + index)
+    : ['/api/event/' + encodeURIComponent(event.id) + '/thumb'];
+  state.playbackFrames = source;
+  state.playbackTimes = frames.length ? frames.map(frame => frame.at) : [null];
+  state.playbackPredictions = state.playbackTimes.map(nearestPredictions);
+  state.playbackIndex = 0;
+  $('dimg').src = source[0];
+  renderBoxes();
+  if (source.length > 1) {
+    state.playback = setInterval(() => {
+      state.playbackIndex = (state.playbackIndex + 1) % state.playbackFrames.length;
+      $('dimg').src = state.playbackFrames[state.playbackIndex];
+      renderBoxes();
+    }, 250);
+  }
+}
+
+function indexPredictions(predictions) {
+  const groups = new Map();
+  predictions.forEach((item, index) => {
+    if (!groups.has(item.at)) groups.set(item.at, { at: item.at, first: index, items: [] });
+    groups.get(item.at).items.push(item);
+  });
+  state.predictionTimes = [...groups.values()].sort((a, b) => a.at - b.at);
+}
+
+function nearestPredictions(at) {
+  if (at == null) return [];
+  const times = state.predictionTimes;
+  let lo = 0, hi = times.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (times[mid].at < at) lo = mid + 1;
+    else hi = mid;
+  }
+  const before = times[lo - 1], after = times[lo];
+  let nearest = before || after;
+  if (before && after) {
+    const left = Math.abs(before.at - at), right = Math.abs(after.at - at);
+    nearest = left < right || (left === right && before.first < after.first) ? before : after;
+  }
+  return nearest && Math.abs(nearest.at - at) <= 1.0 ? nearest.items : [];
+}
+
+/* Boxes come from the detector's own schedule, so a frame is matched to the
+   nearest prediction in time - never further than a second, and never shown as
+   anything but an overlay on top of the picture. */
+function renderBoxes() {
+  const frame = $('frame');
+  for (const old of frame.querySelectorAll('.box')) old.remove();
+  for (const item of (state.playbackPredictions || [])[state.playbackIndex] || []) {
+    if (item.score < 0.3) continue;
+    const box = document.createElement('div');
+    box.className = 'box';
+    box.style.left = (item.x * 100) + '%';
+    box.style.top = (item.y * 100) + '%';
+    box.style.width = (item.w * 100) + '%';
+    box.style.height = (item.h * 100) + '%';
+    const tag = document.createElement('b');
+    tag.textContent = `${item.class} ${Math.round(item.score * 100)}%`;
+    box.append(tag);
+    frame.append(box);
+  }
+}
+
+function stopPlayback() {
+  if (state.playback) clearInterval(state.playback);
+  state.playback = null;
+}
+
+function closeDetail() {
+  ++state.detailRequest;
+  stopPlayback();
+  state.detail = null;
+  state.detailLoading = false;
+  $('detail').hidden = true;
+}
+
+async function saveLabels(review) {
+  const event = state.detail;
+  if (!event || state.detailLoading) return;
+  const request = state.detailRequest;
+  const saved = pendingJudgement(event);
+  saved.labels = [...state.detailLabels];
+  if (review) saved.review = review;
+  const version = ++saved.version;
+  ++saved.pending;
+  const body = { labels: [...saved.labels] };
+  if (review) body.review = review;
+  event.labels = JSON.stringify(body.labels);
+  if (review) event.review = review;
+  state.detailReviewed = saved.review === 'reviewed';
+  renderDetailLabels();
+  // Capture every click now; navigation only cancels presentation, never its write.
+  const task = queueWrite(async () => {
+    const result = await api('/api/event/' + encodeURIComponent(event.id) + '/labels',
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    if (state.saves.get(event.id) !== saved || version !== saved.version) return;
+    saved.labels = [...result.event.labels];
+    saved.review = result.event.review;
+    const listed = state.events.find(item => item.id === event.id);
+    if (listed) {
+      listed.labels = JSON.stringify(saved.labels);
+      listed.review = saved.review;
+    }
+    if (request !== state.detailRequest || !state.detail || state.detail.id !== event.id) return;
+    state.detailLabels = [...saved.labels];
+    state.detailReviewed = saved.review === 'reviewed';
+    state.detail.labels = JSON.stringify(saved.labels);
+    state.detail.review = saved.review;
+    renderDetailLabels();
+  });
+  try { await task; } finally { finishJudgement(event.id, saved); }
+  if (request !== state.detailRequest || version !== saved.version
+      || !state.detail || state.detail.id !== event.id) return;
+  const writeVersion = state.writeVersion;
+  const fresh = await readAfterWrites('/api/event/' + encodeURIComponent(event.id));
+  if (request !== state.detailRequest || version !== saved.version
+      || writeVersion !== state.writeVersion || !state.detail || state.detail.id !== event.id) return;
+  state.detail.revisions = fresh.event.revisions;
+  renderHistory();
+}
+
+async function toggleLabel(word) {
+  if (!state.detail || state.detailLoading) return;
+  const index = state.detailLabels.indexOf(word);
+  if (index >= 0) state.detailLabels.splice(index, 1);
+  else state.detailLabels.push(word);
+  await saveLabels(null);
+  await load(true);
+}
+
+async function markReviewedAndNext() {
+  if (!state.detail || state.detailLoading || state.advancing === state.detailRequest) return;
+  const request = state.detailRequest;
+  const query = page();
+  const judged = state.detail.id;
+  state.advancing = request;
+  try {
+    await saveLabels('reviewed');
+    if (!await load(true) || request !== state.detailRequest || query !== page()) return;
+    // A filter that drops the judged card slides the next card into its place.
+    const still = state.events.findIndex((event) => event.id === judged);
+    state.focus = still >= 0
+      ? Math.min(still + 1, Math.max(0, state.events.length - 1))
+      : Math.min(state.focus, Math.max(0, state.events.length - 1));
+    const next = state.events[state.focus];
+    if (next && next.id !== judged) openDetail(next);
+    else closeDetail();
+  } finally {
+    if (state.advancing === request) state.advancing = null;
+  }
+}
+
+async function applyBulk(labels, review) {
+  const ids = [...state.selection];
+  if (!ids.length) return;
+  const request = state.detailRequest;
+  const body = { events: ids };
+  if (labels) body.labels = [...labels];
+  if (review) body.review = review;
+  const pending = ids.map(id => {
+    const event = state.detail && state.detail.id === id ? state.detail
+      : state.events.find(item => item.id === id) || { id };
+    const saved = pendingJudgement(event);
+    if (labels) saved.labels = [...labels];
+    if (review) saved.review = review;
+    ++saved.version;
+    ++saved.pending;
+    if (state.detail && state.detail.id === id) {
+      state.detailLabels = [...saved.labels];
+      state.detailReviewed = saved.review === 'reviewed';
+      state.detail.labels = JSON.stringify(saved.labels);
+      state.detail.review = saved.review;
+      renderDetailLabels();
+    }
+    return { id, saved };
+  });
+  state.selection.clear();
+  render();
+  const task = queueWrite(() => api('/api/events/labels', { method: 'POST',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }));
+  const version = state.writeVersion;
+  try { await task; } finally {
+    for (const { id, saved } of pending) finishJudgement(id, saved);
+  }
+  await load(true);
+  if (request === state.detailRequest && version === state.writeVersion
+      && state.detail && ids.includes(state.detail.id)) await openDetail(state.detail);
+}
+
+async function undo() {
+  // Old queued saves retain their captured writes, but may no longer repaint
+  // a panel or lend their optimistic labels to a reopened detail.
+  closeDetail();
+  state.saves.clear();
+  const task = queueWrite(() => api('/api/undo', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({}) }));
+  try { await task; } catch { /* nothing to undo */ }
+  await load(true);
+}
+
+function focusCard() {
+  const cards = [...document.querySelectorAll('#grid figure')];
+  cards.forEach((element, index) => element.classList.toggle('focus', index === state.focus));
+  const element = cards[state.focus];
+  if (element && element.scrollIntoView) element.scrollIntoView({ block: 'nearest' });
+  return state.events[state.focus];
+}
+
+function toggleSelection(event) {
+  if (state.selection.has(event.id)) state.selection.delete(event.id);
+  else state.selection.add(event.id);
+  render();
+}
+
+addEventListener('keydown', async key => {
+  const tag = (key.target.tagName || '').toLowerCase();
+  if (tag === 'select' || tag === 'input' || tag === 'textarea') return;
+  const event = state.detail || state.events[state.focus];
+  if (key.key === 'Escape') { state.selection.clear(); render(); closeDetail(); return; }
+  if ((key.key === 'h' || key.key === 'H') && state.detail) { $('dhd').click(); return; }
+  if ((key.key === 'm' || key.key === 'M') && state.detail) { $('dmotion').click(); return; }
+  if (key.key === 'z' || key.key === 'Z') { await undo(); return; }
+  if (key.key === 'x' || key.key === 'X') { if (event) toggleSelection(event); return; }
+  if (key.key === 'a' || key.key === 'A') {
+    const all = state.events.every(item => state.selection.has(item.id));
+    state.events.forEach(item => all ? state.selection.delete(item.id) : state.selection.add(item.id));
+    render();
+    return;
+  }
+  if (key.key === 'j' || key.key === 'J' || key.key === 'ArrowDown') {
+    state.focus = Math.min(state.focus + 1, state.events.length - 1);
+    const next = focusCard();
+    if (next) openDetail(next);                 // opens the first card, then moves
+    return;
+  }
+  if (key.key === 'k' || key.key === 'K' || key.key === 'ArrowUp') {
+    state.focus = Math.max(state.focus - 1, 0);
+    const previous = focusCard();
+    if (previous) openDetail(previous);
+    return;
+  }
+  if (LABEL_KEYS[key.key]) {
+    if (!state.detail && event) await openDetail(event);
+    await toggleLabel(LABEL_KEYS[key.key]);
+    return;
+  }
+  if (key.key === 'Enter') { if (state.detail) await markReviewedAndNext(); return; }
+  if (key.key === 'r' || key.key === 'R') { await load(true); return; }
+});
+
+$('fcam').addEventListener('change', event => { state.filters.camera = event.target.value; state.offset = 0; load(); });
+$('fstate').addEventListener('change', event => { state.filters.state = event.target.value; state.offset = 0; load(); });
+$('freview').addEventListener('change', event => { state.filters.reviewed = event.target.value; state.offset = 0; load(); });
+$('fkind').addEventListener('change', event => { state.filters.kind = event.target.value; state.offset = 0; load(); });
+$('flabel').addEventListener('change', event => { state.filters.labels = event.target.value; state.offset = 0; load(); });
+$('forder').addEventListener('change', event => { state.order = event.target.value; state.offset = 0; load(); });
+$('prev').addEventListener('click', () => { state.offset = Math.max(0, state.offset - PAGE); load(); });
+$('next').addEventListener('click', () => { state.offset += PAGE; load(); });
+$('undo').addEventListener('click', undo);
+$('reload').addEventListener('click', () => load(true));
+$('bulkreviewed').addEventListener('click', () => applyBulk(null, 'reviewed'));
+$('bulkclear').addEventListener('click', () => { state.selection.clear(); render(); });
+$('dclose').addEventListener('click', closeDetail);
+$('ddone').addEventListener('click', markReviewedAndNext);
+$('dmotion').addEventListener('click', () => { state.showHd = false; startPlayback(); });
+$('dhd').addEventListener('click', () => { state.showHd = true; startPlayback(); });
+
+(async () => {
+  const kept = remembered();
+  if (kept.filters) state.filters = { ...state.filters, ...kept.filters };
+  if (kept.order) state.order = kept.order;
+  if (kept.offset) state.offset = kept.offset;
+  try {
+    await load(true);
+  } catch (error) {
+    $('empty').hidden = false;
+    $('empty').textContent = 'Cannot reach the viewer server: ' + error.message;
+  }
+})();
+</script>
+</body>
+</html>

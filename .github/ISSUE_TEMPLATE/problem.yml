@@ -1,0 +1,27 @@
+name: A problem
+description: Something does not work as it should
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This page is public. Please leave out passwords, network addresses, serial numbers and pictures of your home.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens, and what did you expect?
+      description: The steps that lead to it help most.
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: App version, Windows version and camera model
+      placeholder: 1.2.1, Windows 11, C210
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: The end of the log
+      description: From %LOCALAPPDATA%\TapoView\tapoview.log, without names and addresses.
+      render: text

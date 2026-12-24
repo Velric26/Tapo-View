@@ -1,0 +1,17 @@
+{
+  "name": "tapo-view-dev-tools",
+  "private": true,
+  "scripts": {
+    "check": "npm run lint && npm run typecheck && npm run test:js && npm run smoke",
+    "lint": ".venv\\Scripts\\python.exe -m ruff check tapoview.py smoke.py tapo tests && eslint tapo/web/*.html eslint.config.mjs smoke.mjs",
+    "typecheck": ".venv\\Scripts\\python.exe -m pyright",
+    "test:js": "node --test smoke.mjs",
+    "smoke": ".venv\\Scripts\\python.exe smoke.py"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.12.0",
+    "eslint-plugin-html": "8.2.1",
+    "globals": "17.13.0"
+  }
+}
