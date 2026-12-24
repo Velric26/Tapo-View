@@ -18,7 +18,7 @@ PC: no cloud account, no subscription, no upload.
   Windows account.
 
 This is an independent project. It is not made, endorsed or supported by TP-Link; Tapo is a
-trademark of TP-Link.
+trademark of TP-Link. You use it at your own risk; see the [disclaimer](#disclaimer).
 
 ## Install
 
@@ -263,12 +263,27 @@ Problems and ideas are welcome as [issues](https://github.com/Velric26/Tapo-View
 app is built, its known limits and open work are in [CONTRIBUTING.md](CONTRIBUTING.md). Report a
 security problem privately, see [SECURITY.md](.github/SECURITY.md).
 
+## Disclaimer
+
+**You use Tapo View at your own risk.** It is a free hobby project, provided "as is", without
+warranty of any kind and without a promise of support or updates.
+
+As far as the law allows, the author and contributors are not liable for any damage or loss that
+comes from using it or from not being able to use it. That includes missed or false alerts, lost
+or missing recordings, problems with your cameras, PC or network, and theft, damage or injury.
+
+- **It is not a security or safety system.** Alerts and recordings can fail or come late. Do not
+  rely on it to protect people or property, or to watch over children, patients or animals.
+- **You are responsible for how you use it.** Follow the laws where you live on filming, recording
+  sound and privacy, and only connect cameras that you own or may use.
+- **Keep your cameras safe yourself:** use strong passwords and current camera software.
+
+The [licence](LICENSE) also excludes warranty and liability, in its sections 15 and 16.
+
 ## Licence
 
 Copyright © 2026 Velric26. Free software under the [GNU General Public License 3.0](LICENSE): you
-may use, change and share it, and what you share must stay under the same licence. It comes
-without any warranty. Do not rely on it as your only security system, and follow the rules where
-you live on filming other people.
+may use, change and share it, and what you share must stay under the same licence.
 
 It uses the work of others, above all FFmpeg, x264, OpenCV, ONNX Runtime, YOLOX and pywebview; see
 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
