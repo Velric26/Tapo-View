@@ -56,8 +56,10 @@ Open the **Tapo Cameras** shortcut. Closing the window stops everything, includi
 recording. Minimising does not: recording and alerts go on.
 
 - **Focus** shows one large camera and the others beside it; click a small one to make it
-  large. **Grid** shows all of them in the layout you pick beside it: **Same size**, **One
-  large** or **Two large**. The app fits it to the number of cameras and the window.
+  large. **Grid** shows all of them: **Same size**, **One large** or **Two large**, fitted to
+  the number of cameras and the window. **Mirrored** puts the large ones on the right; it is
+  there when the layout has pictures beside them.
+- The layouts show for three seconds after you click Grid. Point at **Grid** to see them again.
 - In Grid, drag a picture onto another to swap them, or pick a camera from the name on a
   picture. Point at a small one for its **Show large** button.
 - Click the large picture, or any picture in Grid, to fill the window. Escape goes back.
@@ -139,7 +141,7 @@ edit it.** Open a group to see its settings and their defaults.
 | `native_window` | `true` | The app's own window; `false` uses Chrome or Edge |
 | `window_width`, `window_height` | `1600`, `900` | Size of the window |
 | `ui_view` | `focus` | or `grid` |
-| `ui_grid_layout` | `same` | or `one`, `two`: how many cameras Grid shows large, the first in `cameras` |
+| `ui_grid_layout` | `same` | or `one`, `two`: how many cameras Grid shows large, the first in `cameras`; `one_right`, `two_right` mirrored |
 | `ui_theme` | `dark` | or `light` |
 | `ui_ptz` | `pad` | or `arrows` on the picture |
 | `ui_side_panel` | `activity` | or `empty` |

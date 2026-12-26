@@ -107,7 +107,8 @@ RECORDING_MODES = ("always", "motion", "off")
 
 DISPLAY_CHOICES = {
     "view": ("focus", "grid"),
-    "grid_layout": ("same", "one", "two"),      # how many pictures are large
+    # how many pictures are large, and on which side
+    "grid_layout": ("same", "one", "one_right", "two", "two_right"),
     "side_panel": ("activity", "empty"),
     "grid_fit": ("whole", "crop"),
     "ptz": ("pad", "arrows"),

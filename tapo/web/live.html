@@ -11,9 +11,12 @@ __THEME_CSS__
   body { height:100dvh; display:flex; flex-direction:column; overflow:hidden; }
   #summary { color:var(--dim); font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   :is(#viewChoice,#gridLayout) label > span { padding:0 8px; }
+  #gridLayout { transition:opacity .15s,display .15s allow-discrete; } #gridLayout[hidden] { opacity:0; }
+  @starting-style { #gridLayout { opacity:0; } }
   #gridLayout .word { display:inline; min-height:0; padding:0; }
   #gridLayout svg { height:15px; fill:currentColor; } #gridLayout .rest { opacity:.65; }
-  @media (max-width:1100px) { #gridLayout .word { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); } }
+  .topbar { container-type:inline-size; }
+  @container (max-width:1150px) { #gridLayout .word { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); } }
   #monitoring .rec { margin:0; }
 
   main { flex:1; min-height:0; position:relative; margin:0 4px 4px; overflow:hidden; }
@@ -104,7 +107,9 @@ __ICONS__
   <fieldset class="seg" id="gridLayout" hidden><legend class="sr">Grid layout</legend>
     <label title="Every picture the same size"><input type="radio" name="grid_layout" value="same"><span><svg aria-hidden="true"></svg><span class="word">Same size</span></span></label>
     <label title="One picture larger than the others"><input type="radio" name="grid_layout" value="one"><span><svg aria-hidden="true"></svg><span class="word">One large</span></span></label>
+    <label title="One picture larger than the others, on the right"><input type="radio" name="grid_layout" value="one_right" aria-label="One large, mirrored"><span><svg aria-hidden="true"></svg><span class="word">Mirrored</span></span></label>
     <label title="Two pictures larger than the others"><input type="radio" name="grid_layout" value="two"><span><svg aria-hidden="true"></svg><span class="word">Two large</span></span></label>
+    <label title="Two pictures larger than the others, on the right"><input type="radio" name="grid_layout" value="two_right" aria-label="Two large, mirrored"><span><svg aria-hidden="true"></svg><span class="word">Mirrored</span></span></label>
   </fieldset>
   <fieldset class="seg" id="viewChoice"><legend class="sr">View</legend>
     <label title="Every camera, in the order you choose"><input type="radio" name="view" value="grid"><span><svg class="i" aria-hidden="true"><use href="#i-grid"/></svg>Grid</span></label>
@@ -390,8 +395,9 @@ const clearDropTargets = () => document.querySelectorAll('.tile.drop-target')
 // Every choice is a radio group named after its key in cameras.json. It applies at
 // once, and goes back to what is saved if saving fails.
 // How many pictures each Grid layout shows large. One that would make them all large is
-// the same as "same", so it is not offered.
-const LARGE = {same: 0, one: 1, two: 2};
+// the same as "same", so it is not offered. Mirrored, they are on the right.
+const LARGE = {same: 0, one: 1, one_right: 1, two: 2, two_right: 2};
+const mirrored = style => style.endsWith('_right');
 if (LARGE[DISPLAY.grid_layout] >= CAMS.length) DISPLAY.grid_layout = 'same';
 const display = {...DISPLAY};
 const savedDisplay = {...DISPLAY};
@@ -428,6 +434,46 @@ for (const box of [gridLayout, document.getElementById('viewChoice'), document.g
       notice('That setting could not be saved', 8);
     }
   });
+}
+
+// The layouts keep out of the way. They show for three seconds after a click on Grid or on
+// one of them, when the mouse comes to Grid, and for as long as the mouse or the keyboard
+// is on them. A mouse left lying on Grid does not keep them, and one passing by does not
+// bring them up.
+const gridButton = document.querySelector('#viewChoice [value=grid]');
+const choices = {over: false, clicked: -Infinity, timer: 0};
+const byKeyboard = () => document.querySelector('#gridLayout :focus-visible,#viewChoice [value=grid]:focus-visible');
+
+function showGridChoices(atLeast) {
+  clearTimeout(choices.timer);
+  choices.timer = 0;
+  if (!gridButton.checked || CAMS.length < 2) return;
+  gridLayout.hidden = false;
+  if (choices.over || byKeyboard()) return;
+  choices.timer = setTimeout(hideGridChoices, Math.max(atLeast, choices.clicked + 3000 - performance.now()));
+}
+
+function hideGridChoices() {
+  clearTimeout(choices.timer);
+  choices.timer = 0;
+  const hadFocus = gridLayout.contains(document.activeElement);
+  gridLayout.hidden = true;
+  if (hadFocus) gridButton.focus({preventScroll: true});      // the keyboard must not lose its place
+}
+
+gridButton.parentNode.addEventListener('pointermove', () => {
+  if (!gridLayout.hidden) showGridChoices(3000);
+  else choices.timer ||= setTimeout(showGridChoices, 150, 3000);
+});
+gridButton.parentNode.addEventListener('pointerleave', () => gridLayout.hidden ? hideGridChoices() : showGridChoices(400));
+gridLayout.addEventListener('pointerenter', () => { choices.over = true; showGridChoices(0); });
+gridLayout.addEventListener('pointerleave', () => { choices.over = false; showGridChoices(400); });
+for (const [box, event] of [[gridButton, 'click'], [gridLayout, 'change']]) {
+  box.addEventListener(event, () => { choices.clicked = performance.now(); showGridChoices(0); });
+}
+for (const box of [gridButton, gridLayout]) {
+  box.addEventListener('focusin', () => { if (byKeyboard()) showGridChoices(0); });
+  box.addEventListener('focusout', () => { if (!gridLayout.hidden) showGridChoices(400); });
 }
 
 // Two cameras trade places: by dragging one onto the other, by the name on a picture, or
@@ -1235,6 +1281,8 @@ for (const cam of CAMS) {
 // There are no fixed shapes. A layout says how many pictures are large; the others go
 // beside them, below them, or both. Every such plan is tried, and the one that shows the
 // pictures best in this window wins, so a wide screen and a narrow window each get theirs.
+// `right` puts the large ones on the right of those beside them; every group of pictures
+// still reads from left to right.
 // Sizes in a plan: a large picture is 1 wide and 1 high, because all pictures are 16:9.
 
 // `count` pictures in rows, with a last row that is not full in the middle of `width`.
@@ -1245,7 +1293,7 @@ function pictureRows(count, columns, size, left, top, width) {
   });
 }
 
-function gridPlans(count, large) {
+function gridPlans(count, large, right) {
   if (!large) {
     return Array.from({length: count}, (_, index) => index + 1).map(columns => ({
       width: columns, height: Math.ceil(count / columns), places: pictureRows(count, columns, 1, 0, 0, columns)}));
@@ -1258,13 +1306,11 @@ function gridPlans(count, large) {
       const below = others - beside;
       for (const columns of beside ? [1, 2] : [0]) for (const rows of below ? [1, 2] : [0]) {
         if (columns > beside || rows > below) continue;
-        const places = pictureRows(large, across, 1, 0, 0, across);
-        let width = across, height = down;
-        if (beside) {
-          const lines = Math.ceil(beside / columns), size = Math.min(limit, down / lines);
-          places.push(...pictureRows(beside, columns, size, across, (down - lines * size) / 2, columns * size));
-          width += columns * size;
-        }
+        const lines = Math.ceil(beside / columns), size = beside ? Math.min(limit, down / lines) : 0;
+        const side = columns * size, width = across + side;
+        const places = pictureRows(large, across, 1, right ? side : 0, 0, across);
+        let height = down;
+        if (beside) places.push(...pictureRows(beside, columns, size, right ? 0 : across, (down - lines * size) / 2, side));
         if (below) {
           const inRow = Math.ceil(below / rows), size = Math.min(limit, width / inRow);
           places.push(...pictureRows(below, inRow, size, 0, down, width));
@@ -1279,9 +1325,9 @@ function gridPlans(count, large) {
 
 // Where each picture goes, the large ones first. `fill` stretches the places over the
 // whole window; the pictures are cropped to fit them.
-function arrange(count, large, width, height, fill) {
+function arrange(count, large, width, height, fill, right = false) {
   let best = null;
-  for (const plan of gridPlans(count, large)) {
+  for (const plan of gridPlans(count, large, right)) {
     const unit = Math.min(width / plan.width, height * 16 / 9 / plan.height);
     const covered = places => places.reduce((sum, place) => sum + (place.size * unit) ** 2 * 9 / 16, 0) / (width * height);
     const sizes = plan.places.slice(large).map(place => place.size), smallest = Math.min(...sizes);
@@ -1344,16 +1390,22 @@ function focusLayout(width, height, others, list) {
     : after >= 220 && area.h >= 80 ? {x: right, y: area.y, w: after, h: area.h} : null};
 }
 
-// Each choice is drawn as what it would do in this window.
+// Each choice is drawn as what it would do in this window. Where nothing is beside the large
+// pictures a mirrored one is no choice, and the plain one stands for both.
 function paintGridChoices(width, height) {
+  let plain = null;
   for (const input of gridLayout.querySelectorAll('input')) {
     const large = LARGE[input.value], label = input.parentNode, line = width / 24;
-    label.hidden = large >= CAMS.length;
+    const places = arrange(CAMS.length, large, width, height, cropped(), mirrored(input.value));
+    label.hidden = large >= CAMS.length
+      || (mirrored(input.value) && places[0].x === arrange(CAMS.length, large, width, height, cropped())[0].x);
+    if (input.value === display.grid_layout) (label.hidden ? plain : input).checked = true;
+    plain = input;
     if (label.hidden) continue;
     const icon = label.querySelector('svg');
     icon.setAttribute('viewBox', [0, 0, Math.round(width), Math.round(height)].join(' '));
     icon.style.width = Math.round(Math.max(12, Math.min(40, 15 * width / height))) + 'px';
-    icon.replaceChildren(...arrange(CAMS.length, large, width, height, cropped()).map((place, index) => {
+    icon.replaceChildren(...places.map((place, index) => {
       const box = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
       if (large && index >= large) box.setAttribute('class', 'rest');
       const size = {x: place.x + line / 2, y: place.y + line / 2, width: place.w - line, height: place.h - line, rx: line / 2};
@@ -1381,7 +1433,7 @@ function layout(moving = false) {
   }
   grid.classList.toggle('focus', focus);
   grid.classList.toggle('crop', cropped());
-  gridLayout.hidden = focus || CAMS.length < 2;
+  if (focus) hideGridChoices();
   const place = (el, at) => { el.style.cssText = 'left:' + at.x + 'px;top:' + at.y + 'px;width:' + at.w + 'px;height:' + at.h + 'px'; };
   const wasHidden = activity.hidden;
   activity.hidden = true;
@@ -1397,7 +1449,8 @@ function layout(moving = false) {
     }
   } else {
     // one gap more than there is, because the last picture needs none after it
-    arrange(CAMS.length, LARGE[display.grid_layout], width + GAP, height + GAP, cropped()).forEach((at, index) => {
+    const style = display.grid_layout;
+    arrange(CAMS.length, LARGE[style], width + GAP, height + GAP, cropped(), mirrored(style)).forEach((at, index) => {
       const x = Math.round(at.x), y = Math.round(at.y);
       place(tiles.get(CAMS[index].id).el, {x, y, w: Math.round(at.x + at.w) - x - GAP, h: Math.round(at.y + at.h) - y - GAP});
     });

@@ -102,10 +102,10 @@ const arrange = new Function(section('// --- grid layouts ---', '// One large 16
 const WINDOWS = [[2392, 1213], [3432, 1300], [1600, 820], [1200, 900], [700, 1100]];
 function everyGrid(visit) {
   for (const [width, height] of WINDOWS) for (const fill of [false, true]) for (let count = 1; count <= 8; count++) {
-    for (const large of [0, 1, 2]) {
+    for (const [large, right] of [[0, false], [1, false], [1, true], [2, false], [2, true]]) {
       if (large && large >= count) continue;
-      visit(arrange(count, large, width, height, fill), {width, height, fill, count, large},
-        `${count} cameras, ${large} large, ${width}x${height}${fill ? ', filled' : ''}`);
+      visit(arrange(count, large, width, height, fill, right), {width, height, fill, count, large, right},
+        `${count} cameras, ${large} large${right ? ', mirrored' : ''}, ${width}x${height}${fill ? ', filled' : ''}`);
     }
   }
 }
@@ -142,6 +142,94 @@ test('the window is used well: it touches two sides, and small pictures stay use
     if (large && width > 2000) assert.ok(Math.min(...places.map(place => place.w)) > 430, name);
   });
   assert.deepEqual(arrange(0, 0, 100, 100, false), [], 'no cameras yet');
+});
+
+test('mirrored, the large pictures change sides and nothing else about them changes', () => {
+  let beside = 0;
+  everyGrid((places, {width, height, fill, count, large, right}, name) => {
+    if (!right) return;
+    const plain = arrange(count, large, width, height, fill);
+    places.forEach((place, index) => {
+      assert.ok(Math.abs(place.w - plain[index].w) < 0.5 && Math.abs(place.y - plain[index].y) < 0.5, name);
+    });
+    const edge = Math.max(...places.slice(0, large).map(place => place.x + place.w));
+    assert.ok(Math.abs(width - edge - Math.min(...plain.slice(0, large).map(place => place.x))) < 0.5, name);
+    if (places[0].x - plain[0].x > 1) beside++;
+    for (const group of [places.slice(0, large), places.slice(large)]) group.slice(1).forEach((place, index) => {
+      if (Math.abs(place.y - group[index].y) < 0.5) assert.ok(place.x > group[index].x, name + ': left to right');
+    });
+  });
+  assert.ok(beside > 20, 'in most wide windows it makes a difference');
+});
+
+// The Grid layouts in the top bar, with a clock that only moves when told to.
+function gridChoices() {
+  let now = 0, timers = [], keyboard = false;
+  const element = () => Object.assign(new EventTarget(), {hidden: true, checked: true, contains: () => false});
+  const button = Object.assign(element(), {parentNode: element()}), layouts = element();
+  new Function('CAMS', 'document', 'gridLayout', 'performance', 'setTimeout', 'clearTimeout',
+    section('// The layouts keep out of the way', '// Two cameras trade places'))(
+    [1, 2, 3], {querySelector: what => what.includes(':focus-visible') ? keyboard : button}, layouts, {now: () => now},
+    (run, wait, ...values) => { const timer = {at: now + wait, run: () => run(...values)}; timers.push(timer); return timer; },
+    timer => { timers = timers.filter(other => other !== timer); });
+  return {
+    button, layouts,
+    on: (target, ...events) => events.forEach(event => target.dispatchEvent(new Event(event))),
+    keyboard: value => { keyboard = value; },
+    shownAfter: ms => {
+      for (const until = now + ms; ;) {
+        const next = timers.filter(timer => timer.at <= until).sort((one, other) => one.at - other.at)[0];
+        now = next ? next.at : until;
+        if (!next) return !layouts.hidden;
+        timers = timers.filter(timer => timer !== next);
+        next.run();
+      }
+    },
+  };
+}
+
+test('the layouts show for three seconds after a click on Grid, also under a resting mouse', () => {
+  const page = gridChoices();
+  assert.equal(page.shownAfter(5000), false, 'not before');
+  page.on(page.button, 'click');
+  assert.equal(page.shownAfter(2900), true);
+  assert.equal(page.shownAfter(200), false);
+  page.on(page.button, 'click');
+  page.on(page.button.parentNode, 'pointerleave');
+  assert.equal(page.shownAfter(2900), true, 'leaving does not cut it short');
+  assert.equal(page.shownAfter(200), false);
+});
+
+test('the mouse on Grid brings the layouts back, and on them it keeps them', () => {
+  const page = gridChoices(), label = page.button.parentNode;
+  page.on(label, 'pointermove');
+  page.shownAfter(50);
+  page.on(label, 'pointerleave');
+  assert.equal(page.shownAfter(1000), false, 'passing by is not asking');
+  page.on(label, 'pointermove');
+  assert.equal(page.shownAfter(200), true);
+  page.on(label, 'pointerleave');
+  assert.equal(page.shownAfter(200), true, 'time to cross the gap');
+  page.on(page.layouts, 'pointerenter');
+  assert.equal(page.shownAfter(60000), true);
+  page.on(page.layouts, 'pointerleave');
+  assert.equal(page.shownAfter(500), false);
+  page.on(label, 'pointerleave');
+  page.on(page.layouts, 'focusout');
+  assert.equal(page.shownAfter(100), false, 'leaving never brings them up');
+});
+
+test('the keyboard keeps the layouts too, and Focus has none', () => {
+  const page = gridChoices();
+  page.keyboard(true);
+  page.on(page.button, 'focusin');
+  assert.equal(page.shownAfter(60000), true);
+  page.keyboard(false);
+  page.on(page.button, 'focusout');
+  assert.equal(page.shownAfter(500), false);
+  page.button.checked = false;
+  page.on(page.button.parentNode, 'pointermove');
+  assert.equal(page.shownAfter(200), false);
 });
 
 // Swapping cameras, with a server that accepts or refuses to save.
