@@ -7,7 +7,7 @@ import threading
 import time
 from pathlib import Path
 
-from tapo.config import CONFIG_DIR, DEFAULT_CONFIG
+from tapo.config import CONFIG_DIR, DEFAULT_CONFIG, ICON_PATH
 from tapo.console import log
 from tapo.console import say as console_say
 
@@ -163,6 +163,35 @@ def open_viewer_window(url: str, config: dict, *, on_close) -> ViewerWindow:
             raise RuntimeError("the viewer browser did not create a desktop window")
         log(f"viewer window opened with {Path(browser).name}")
     return ViewerWindow(handles[0], on_close)
+
+
+def notice(title: str, message: str) -> None:
+    """A Windows notification, for something that happens while nobody asked for anything.
+
+    It needs the .NET that the app's own window already loaded. The log has it in any case.
+    """
+    log(f"{title}: {message}")
+
+    def show():
+        try:
+            import clr
+            clr.AddReference("System.Windows.Forms")  # pyright: ignore[reportAttributeAccessIssue]
+            clr.AddReference("System.Drawing")        # pyright: ignore[reportAttributeAccessIssue]
+            import System.Windows.Forms as WinForms  # pyright: ignore[reportMissingImports]
+            from System.Drawing import Icon, SystemIcons  # pyright: ignore[reportMissingImports]
+
+            icon = WinForms.NotifyIcon()
+            icon.Icon = Icon(str(ICON_PATH)) if ICON_PATH.is_file() else SystemIcons.Warning
+            icon.Text = title
+            icon.Visible = True
+            icon.ShowBalloonTip(10_000, title, message, WinForms.ToolTipIcon.Warning)
+            time.sleep(15)                      # the notification goes away with its icon
+            icon.Dispose()
+        except Exception as exc:                # a notice must never do harm of its own
+            log(f"no Windows notification: {exc}")
+
+    threading.Thread(target=show, daemon=True).start()
+
 
 def notify(title: str, message: str) -> None:
     """Say something where a person will see it: the log, the console, and - when

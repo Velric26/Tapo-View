@@ -26,7 +26,7 @@ Using the app is in [README.md](README.md); this file is for whoever changes it.
 | Alerts | `alerts.py` decides, `console.py` beeps, `listen.py` plays the microphone, `activity.py` what was seen lately, `events_watch.py` the cameras' own events (off) |
 | Review | `store.py` pictures and labels, `evaluate.py` measures |
 | Web | `web/server.py` which address does what, `pages.py` builds pages, `streams.py` pictures, sound and video, `recordings.py` and `review.py` their data |
-| Windows | `native_window.py` the app window, `windows.py` the browser window used without WebView2 |
+| Windows | `native_window.py` the app window, `window_watch.py` notices and repairs a frozen one, `windows.py` the browser window used without WebView2 |
 | Installer | `build.bat` makes it, `installer/` how |
 
 One camera connection serves everyone who needs it: screen, recording and recognition.
@@ -63,6 +63,15 @@ not depend on alert switches.
 **Recognition.** The model wants BGR, 0–255, padded with 114 at the right and bottom; its
 output still needs decoding (`detect/yolox.py`). Looking runs on a timer, never only on
 movement, or still people would be missed. One thread runs all models.
+
+**Frozen pictures.** Three things can stand still, and each is noticed where it shows. A
+camera: `capture.py` calls it stale after five seconds. One picture: an `<img>` keeps its last
+one and says nothing, so the page looks up its own pictures in `/status` and asks again for one
+that stopped. The window: WebView2 is several programs, and when one hangs, page and server still
+believe that all is well. `window_watch.py` asks the page when it last drew and Windows whether
+the window shows anything, then repairs with as little as will do: show the page again, new
+drawing part, load the page, new window. It never decides on one answer, and never while nobody
+can see the window.
 
 **Pages.** Each page is one file, filled in once with `theme.css`, `icons.svg` and
 `shared.js`. Colour only carries meaning: person, pet, movement, recording, problem.
@@ -107,6 +116,8 @@ Measured with three cameras, on small samples. Treat them as reasons, not as pro
   normal place, so tests must redirect them, as `patch_globals` in `tests/common.py` does.
 - With more than nine cameras the browser runs out of connections (`src` in `live.html`).
 - Listening after an alert has small audible gaps and uses another camera connection.
+- When not even a little memory is left, Windows ends the app or its window's parts. Nothing
+  starts the app again. The window used without WebView2 is not watched.
 - No test has run for 24 hours, and accuracy was never measured on events that were not also
   used to choose the settings.
 
@@ -165,7 +176,9 @@ It runs all of these; each must be clean:
 Once, before that: `build.bat` and `npm ci`.
 
 The app's checks are in `tests/`, one file per area. `smoke.py recording ptz` runs only those
-areas or names; `--live` also opens one real camera, and `--built` starts the built `.exe`. To add a check, write a
+areas or names; `--live` also opens one real camera, and `--built` starts the built `.exe`.
+`--window` opens real windows and makes their parts hang, for about four minutes: run it after a
+change to the window, with nothing else in front. `--window real_hangs` is one of them. To add a check, write a
 function called `check_...` in the right file; it runs by itself. These checks do not see the
 page: try a changed page in the app.
 

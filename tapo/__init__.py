@@ -6,7 +6,7 @@ from pathlib import Path
 
 APP = "TapoView"
 
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 
 INSTALLED = bool(getattr(sys, "frozen", False))     # the built .exe, not the source code
 

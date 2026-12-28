@@ -4,6 +4,7 @@ import os
 import re
 import select
 import socket
+import time
 
 from tapo.console import log
 from tapo.constants import LANES
@@ -35,8 +36,17 @@ def _start(handler, content_type: str) -> None:
     handler.close_connection = True
 
 
-def send_pictures(handler, camera_id: str, lane: str) -> None:
+def _short_of_memory(error: Exception) -> bool:
+    """Whether the PC had no memory left for this picture. OpenCV has its own way to say so: -4."""
+    return isinstance(error, MemoryError) or getattr(error, "code", None) == -4
+
+
+def send_pictures(handler, camera_id: str, lane: str, ticket: str = "", again: bool = False) -> None:
     """MJPEG for one camera lane.
+
+    A page cannot see that a picture stopped arriving: its <img> just keeps the last one.
+    So the page names each request with a `ticket`, and /status says how long ago each of
+    them was sent something. `again` is a page replacing one that stopped.
 
     `full` is the enlarged view: it reads the same shared RTSP session but serves the
     camera's own resolution, encoded for that one client, so the tiles can stay at a
@@ -50,12 +60,26 @@ def send_pictures(handler, camera_id: str, lane: str) -> None:
     if capture is None:
         handler.send_error(404, "unknown camera")
         return
-    log(f"viewer attached: {capture.label}{' (native view)' if full else ''} from {handler.client_address[0]}")
+    log(f"viewer attached: {capture.label}{' (native view)' if full else ''} from {handler.client_address[0]}"
+        + (" - the page's picture had stopped" if again else ""))
+    ticket = ticket[:40]
     last = capture.seq
+    said = 0.0                              # when the last picture was skipped for want of memory
     try:
         _start(handler, "multipart/x-mixed-replace; boundary=frame")
+        viewer.pictures[ticket] = time.monotonic()
         while not viewer.stopping.is_set():
-            data, seq = capture.wait_frame(last, full=full)
+            try:
+                data, seq = capture.wait_frame(last, full=full)
+            except Exception as error:
+                if not _short_of_memory(error):
+                    raise
+                if not said or time.monotonic() - said > 60:     # once for each shortage
+                    log(f"{capture.label}: the PC is short of memory - pictures are skipped until it has some")
+                said = time.monotonic()
+                if viewer.stopping.wait(0.5) or _client_gone(handler.connection):
+                    break
+                continue
             if data is None or seq == last:
                 if capture.stopped.is_set() or _client_gone(handler.connection):
                     break                # retired lane, or nobody is listening
@@ -65,9 +89,11 @@ def send_pictures(handler, camera_id: str, lane: str) -> None:
                                 + str(len(data)).encode() + b"\r\n\r\n")
             handler.wfile.write(data)
             handler.wfile.write(b"\r\n")
+            viewer.pictures[ticket] = time.monotonic()
     except OSError:
         pass
     finally:
+        viewer.pictures.pop(ticket, None)
         viewer.registry.release(capture)
         log(f"viewer detached: {capture.label}")
 

@@ -11,7 +11,7 @@ PC: no cloud account, no subscription, no upload.
 *Drawn scenes, not real cameras.*
 
 - **Live view** of all cameras in one window, with sound and pan/tilt. Same size, one large or
-  two large, fitted to your screen.
+  two large, fitted to your screen. A picture or window that freezes is noticed and repaired.
 - **Recording** in the camera's own quality: always, only on movement, or off, per camera.
 - **Alerts** for people, dogs, cats and movement, recognised on your PC.
 - **Private:** the app itself talks only to your cameras. Camera passwords are encrypted for your
@@ -248,6 +248,9 @@ Commands, each after `tapoview.exe` in `%LOCALAPPDATA%\Programs\Tapo Cameras`:
 | --- | --- |
 | Setup finds no camera | Create the Camera Account; put PC and cameras on the same network, not a guest network; or give the addresses: `tapoview.exe setup --hosts 192.168.1.10,192.168.1.11` |
 | No picture | Read the end of `tapoview.log`. Often the account is wrong, or the Tapo app is using the camera's streams |
+| A picture says **Frozen** | That camera stopped sending. The app connects to it again by itself |
+| The whole window freezes or is blank | It repairs itself in up to half a minute, and `tapoview.log` says how. If it cannot, Windows shows a notification: close the window and open the app again. Recording goes on meanwhile |
+| The app closed by itself | Look whether the PC ran out of memory: Windows then ends programs. Open the app again |
 | A camera changed address | **Settings → Find cameras**. A fixed address in the router prevents it |
 | No pan/tilt | Wait ten seconds; if it stays away, that camera cannot move |
 | Controls there, but it does not move | Turn off Motion Tracking in the Tapo app |

@@ -35,7 +35,7 @@ def check_single_instance(scratch: Path) -> None:
                 patch.object(launch, "encrypt_saved_passwords"), \
                 patch.object(launch, "_show_window", side_effect=AssertionError("a second viewer started")), \
                 patch.object(launch, "is_our_server", side_effect=[False, False, True]), \
-                patch.object(launch, "_reuse_viewer", side_effect=lambda *_: reused.append(port)):
+                patch.object(launch, "_reuse_viewer", side_effect=lambda *_: reused.append(port) or True):
             result = launch.cmd_run(Namespace(window=True, open=False))
         check("a second launch during startup joins the first viewer", result == 0 and reused == [port])
     finally:
@@ -99,29 +99,29 @@ def check_native_window(scratch: Path) -> None:
             return list(calls)
 
         check("closing the native window stops the service once, without a browser",
-              show(lambda *_: True) == ["close"])
+              show(lambda url, config, stopped, on_close: on_close() or True) == ["close"])
         check("an unavailable native window opens Chrome or Edge",
               show(lambda *_: False) == ["fallback", "close", "fallback closed"])
         check("native_window: false goes straight to Chrome or Edge",
               show(AssertionError("not asked"), settings={"port": 8765, "native_window": False})
               == ["fallback", "close", "fallback closed"])
 
-        def service_ends(url, config, stopped):
+        def service_ends(url, config, stopped, on_close):
             stopped.set()
             return True
         check("a service that stops by itself is not asked to stop again", show(service_ends) == [])
 
-        def fails_after_stop(url, config, stopped):
+        def fails_after_stop(url, config, stopped, on_close):
             stopped.set()
             return False
         check("and opens no browser on its way out", show(fails_after_stop) == [])
 
         with patch.object(native, "_engine", side_effect=RuntimeError("no runtime")):
             check("a missing WebView2 is reported, not raised",
-                  native.run_native_window("http://fixture/", config, threading.Event()) is False)
+                  native.run_native_window("http://fixture/", config, threading.Event(), lambda: None) is False)
         with patch("webview.platforms.winforms.renderer", "mshtml"):
             check("the obsolete MSHTML engine is refused",
-                  native.run_native_window("http://fixture/", config, threading.Event()) is False)
+                  native.run_native_window("http://fixture/", config, threading.Event(), lambda: None) is False)
 
         user32 = ctypes.WinDLL("user32")
         user32.CreateWindowExW.restype = ctypes.c_void_p

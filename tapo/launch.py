@@ -24,6 +24,8 @@ from tapo.ptz import warm_capabilities
 from tapo.web.server import ViewerServer
 from tapo.windows import focus_existing_window, notify, open_viewer_window
 
+PORT_ATTEMPTS = 20              # with a viewer that is ending each takes 2 s, with another program 0.3 s
+
 
 def _status(host: str, port: int) -> dict:
     """What the viewer on this port says about itself; empty if none runs there."""
@@ -47,15 +49,12 @@ def viewer_url(config: dict) -> str:
 
 
 def _show_window(url: str, config: dict, stopped: threading.Event, on_close) -> None:
-    """Hold the main thread on the app's window; `on_close` runs once if the user closes it.
+    """Hold the main thread on the app's window; `on_close` runs once if the person closes it.
 
     WebView2 first, Chrome or Edge if that cannot open. `stopped` means the service
     ended by itself, so the window goes without asking for another shutdown.
     """
-    if config.get("native_window", True) and run_native_window(url, config, stopped):
-        if not stopped.is_set():
-            log("viewer window closed - stopping the app")
-            on_close()
+    if config.get("native_window", True) and run_native_window(url, config, stopped, on_close):
         return
     if stopped.is_set():
         return
@@ -67,12 +66,15 @@ def _show_window(url: str, config: dict, stopped: threading.Event, on_close) -> 
         window.close()
 
 
-def _reuse_viewer(args, url, config):
+def _reuse_viewer(args, url, config) -> bool:
+    """Show the viewer that already runs. False if it was just closing and is gone now."""
     # A few seconds' grace: an impatient second click lands while the first window is opening.
     if args.window and (focus_window(int(config["port"]), wait=3) or focus_existing_window()):
         log("viewer already running - brought its app window to the front")
-        return
+        return True
     if args.window:
+        if not is_our_server(str(config.get("bind") or "127.0.0.1"), int(config["port"])):
+            return False
         log("viewer already running - attaching a linked app window")
         def stop_existing():
             if not is_our_server(str(config.get("bind") or "127.0.0.1"), int(config["port"])):
@@ -101,6 +103,26 @@ def _reuse_viewer(args, url, config):
                "and start the shortcut again.")
         if args.open:
             webbrowser.open(url)
+    return True
+
+
+def _start_server(args, url: str, config: dict, host: str, port: int) -> ViewerServer | None:
+    """The server on its port, or None once another viewer is shown instead.
+
+    The port can be taken by a viewer that another click is starting, or by one that was
+    closed and is finishing its recordings: join the first, wait for the second to end.
+    """
+    for attempt in range(PORT_ATTEMPTS):
+        try:
+            return ViewerServer(config, (host, port))
+        except OSError as exc:
+            if attempt == PORT_ATTEMPTS - 1:
+                fatal(f"cannot listen on {host}:{port} ({exc}) - another program may use that port, "
+                      f"edit 'port' in {CONFIG_PATH}")
+        time.sleep(0.3)
+        if is_our_server(host, port) and _reuse_viewer(args, url, config):
+            return None
+    return None
 
 
 def start_program(name: str, *arguments: str) -> None:
@@ -143,8 +165,7 @@ def cmd_run(args) -> int:
             return 0
         fatal("no cameras yet - run setup first")
 
-    if is_our_server(host, port):
-        _reuse_viewer(args, url, config)
+    if is_our_server(host, port) and _reuse_viewer(args, url, config):
         return 0
 
     try:
@@ -153,16 +174,9 @@ def cmd_run(args) -> int:
         log(f"config: saved passwords could not be encrypted: {exc}")
 
     os.environ.setdefault("OPENCV_FFMPEG_CAPTURE_OPTIONS", f"rtsp_transport;{config.get('transport', 'tcp')}")
-    try:
-        server = ViewerServer(config, (host, port))
-    except OSError as exc:
-        for _ in range(10):  # a second shortcut click can race the first instance to the port
-            time.sleep(0.3)
-            if is_our_server(host, port):
-                _reuse_viewer(args, url, config)
-                return 0
-        fatal(f"cannot listen on {host}:{port} ({exc}) - another program may use that port, "
-              f"edit 'port' in {CONFIG_PATH}")
+    server = _start_server(args, url, config, host, port)
+    if server is None:
+        return 0
 
     log(f"viewer listening on {url} with {len(config['cameras'])} camera(s)")
     threading.Thread(target=warm_capabilities,

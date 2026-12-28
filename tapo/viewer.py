@@ -77,6 +77,7 @@ class Viewer:
         self.audio = AudioRegistry(config)
         ptz_start(config.get("cameras", []))
         self.revisions: dict[str, int] = {}     # per camera; bumped when its address changes
+        self.pictures: dict[str, float] = {}    # each picture on a page: when it was last sent something
         self.detections = Detections()
         self.review: Review | None = None       # its own database connection, created on demand
         # OS-monotonic microseconds also order responses across service restarts.
@@ -131,6 +132,7 @@ class Viewer:
                 # asked outside config_lock: disabling must still acknowledge.
                 "detector": detector.status() if detector is not None else {"enabled": False},
                 "review": self.review_counts(),
+                "pictures": {ticket: round(time.monotonic() - sent, 1) for ticket, sent in self.pictures.copy().items()},
                 "detections": self.detections.since(tile_log_settings(self.config)["seconds"] + 15)}
 
     def recognition_state(self) -> dict:

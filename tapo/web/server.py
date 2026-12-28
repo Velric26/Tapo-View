@@ -165,7 +165,8 @@ class ViewerHandler(BaseHTTPRequestHandler):
             case ["status"]:
                 self._send(*_json(viewer.status()))
             case ["stream", camera_id]:
-                send_pictures(self, camera_id, (args.get("q") or ["lo"])[0])
+                send_pictures(self, camera_id, (args.get("q") or ["lo"])[0],
+                              (args.get("t") or [""])[0], again="again" in args)
             case ["audio", camera_id]:
                 send_sound(self, camera_id)
             case ["api", "recognition"]:

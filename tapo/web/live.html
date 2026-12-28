@@ -386,8 +386,8 @@ function notice(text, seconds = 6) {
 // status, sound and settings always find a free connection, with up to nine cameras.
 const otherName = 'http://' + location.host.replace(location.hostname, location.hostname === 'localhost' ? '127.0.0.1' : 'localhost');
 const onOtherName = new Set(CAMS.slice(3).map(cam => cam.id));
-const src = (id, lane) => (onOtherName.has(id) ? otherName : '')
-  + '/stream/' + encodeURIComponent(id) + '?q=' + lane + '&t=' + Date.now();
+const src = (id, lane, ticket) => (onOtherName.has(id) ? otherName : '')
+  + '/stream/' + encodeURIComponent(id) + '?q=' + lane + '&t=' + ticket;
 const clearDropTargets = () => document.querySelectorAll('.tile.drop-target')
   .forEach(el => el.classList.remove('drop-target'));
 
@@ -1088,23 +1088,28 @@ function pill(cam) {
   return {node, operation, name, state};
 }
 
+// "stale" is a camera that is connected but sends nothing: frozen, if it ever sent a picture.
+const frozen = lane => lane.state === 'stale' && lane.frame_age !== null;
+const stateWord = lane => (frozen(lane) ? 'Frozen'
+  : {error: 'Offline', reconnecting: 'Reconnecting…'}[lane.state] || 'Connecting…');
+
 // Say nothing while the picture is live; otherwise say what is happening.
 function paintState(node, lane) {
   node.hidden = lane.state === 'live';
-  node.classList.toggle('bad', lane.state === 'error');
-  node.textContent = lane.state === 'error' ? 'Offline'
-    : lane.state === 'reconnecting' ? 'Reconnecting…' : 'Connecting…';
+  node.classList.toggle('bad', lane.state === 'error' || frozen(lane));
+  node.textContent = stateWord(lane);
   node.title = lane.error || '';
 }
 
 const zoomPill = pill(null);
-const zoomView = {img: zoomImg, boxes: document.getElementById('zoomboxes'), boxesDrawn: '',
+const zoomView = {img: zoomImg, boxes: document.getElementById('zoomboxes'), boxesDrawn: '', streaming: false,
                   revision: null, generation: null, operation: zoomPill.operation, state: zoomPill.state, ptz: null};
 zoomBox.append(zoomPill.node);
 
 // Unseen MJPEG still costs decoding, JPEG encoding and browser painting.
 // Suspend only display leases; recording/recognition keep their own consumers.
-function syncStream(view, lane, active, force = false) {
+let picturesAsked = 0;
+function syncStream(view, lane, active, force = false, again = false) {
   if (!active || document.hidden) {
     if (view.streaming) {
       view.img.src = BLANK;
@@ -1116,8 +1121,19 @@ function syncStream(view, lane, active, force = false) {
   if (force || !view.streaming) {
     view.generation = null;
     view.streaming = true;
-    view.img.src = src(view.cam.id, lane);
+    view.asked = performance.now();
+    view.ticket = Date.now() + '-' + (++picturesAsked);
+    view.img.src = src(view.cam.id, lane, view.ticket) + (again ? '&again=1' : '');
   }
+}
+
+// A picture is one answer that never ends. If it does end, or nothing more comes, the <img>
+// keeps showing the last one and says nothing. The server knows how long ago it sent each
+// picture something, so ask again for one that stopped although its camera is live.
+function keepPicture(view, lane, state, pictures) {
+  if (!view.streaming || !pictures || performance.now() - view.asked < 5000) return;
+  const sent = pictures[view.ticket];
+  if (sent === undefined || (state === 'live' && sent > 8)) syncStream(view, lane, true, true, true);
 }
 
 function syncStreams(force = false) {
@@ -1646,7 +1662,7 @@ async function poll() {
     if (!lane) continue;
     if (lane.state === 'live') live++;
     paintState(tile.state, lane);
-    tile.info = lane.state === 'live' ? lane.resolution + ' · ' + Math.round(lane.fps) + ' fps' : lane.state;
+    tile.info = lane.state === 'live' ? lane.resolution + ' · ' + Math.round(lane.fps) + ' fps' : stateWord(lane);
     if (lane.state === 'live') {
       tile.failed = false;
     } else if (lane.state === 'error' || (lane.state === 'reconnecting' && !lane.resolution)) {
@@ -1695,6 +1711,7 @@ async function poll() {
       tile.generation = lane.generation;   // the lane reconnected, restart the image
       syncStream(tile, tile.lane, !zoomed, true);
     }
+    if (!zoomed) keepPicture(tile, tile.lane, lane.state, data.pictures);
     const look = cameraOutputEnabled && data.detector && data.detector.cameras
       ? data.detector.cameras[cam.id] : null;
     renderBoxes(tile, look, lane.resolution, (tile.cam.alerts || {}).scores, nowSeconds);
@@ -1705,6 +1722,7 @@ async function poll() {
       zoomView.revision = cam.revision;
       zoomView.generation = hd.generation;
       if (changed) syncStream(zoomView, 'full', true, true);
+      keepPicture(zoomView, 'full', hd.state, data.pictures);
       const size = hd.native || hd.resolution;
       paintState(zoomView.state, hd);
       if (hd.state === 'live') tile.info = (size ? size + ' · ' : '') + Math.round(hd.fps) + ' fps';

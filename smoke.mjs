@@ -282,3 +282,67 @@ test('eight pictures leave the page free connections, under either name of this 
     assert.deepEqual([...new Set(names)].sort(), ['http://127.0.0.1:8765', 'http://localhost:8765']);
   }
 });
+
+// A live picture that stops: its <img> says nothing, so the page has to notice from /status.
+function livePicture() {
+  let now = 0;
+  const document = {hidden: false}, asked = [];
+  const page = new Function('document', 'performance', 'BLANK', 'src',
+    section('let picturesAsked', 'function syncStreams') + 'return {syncStream, keepPicture};')(
+    document, {now: () => now}, 'blank', (id, lane, ticket) => { asked.push(ticket); return id + '/' + lane + '/' + ticket; });
+  const view = {cam: {id: 'cam1'}, img: {}, streaming: false};
+  page.syncStream(view, 'lo', true);
+  return {
+    view, document, asked,
+    // What /status says two seconds later: the camera's state, and how long ago this picture was sent something.
+    poll: (state, sent) => { now += 2000; page.keepPicture(view, 'lo', state, sent === null ? {} : {[view.ticket]: sent}); },
+    stop: () => page.syncStream(view, 'lo', false),
+  };
+}
+
+test('a picture that ended is asked for again, under a new name, and the server hears why', () => {
+  const page = livePicture(), first = page.view.ticket;
+  page.poll('live', 0.1);
+  page.poll('live', 0.1);
+  page.poll('live', null);
+  assert.equal(page.asked.length, 2);
+  assert.notEqual(page.view.ticket, first);
+  assert.ok(page.view.img.src.endsWith('&again=1'));
+  page.poll('live', null);
+  page.poll('live', null);
+  assert.equal(page.asked.length, 2, 'the new one gets time to arrive');
+  page.poll('live', null);
+  assert.equal(page.asked.length, 3);
+});
+
+test('a picture that is sent nothing more is asked for again, but only while its camera is live', () => {
+  const page = livePicture();
+  for (const sent of [1, 3, 5, 7]) page.poll('live', sent);
+  assert.equal(page.asked.length, 1);
+  for (const state of ['stale', 'reconnecting', 'error']) for (let sent = 9; sent < 30; sent += 2) page.poll(state, sent);
+  assert.equal(page.asked.length, 1, 'a camera without pictures has none to send');
+  page.poll('live', 9);
+  assert.equal(page.asked.length, 2);
+});
+
+test('pictures that arrive are left alone, whatever they show, and so are those nobody sees', () => {
+  const page = livePicture();
+  for (let poll = 0; poll < 500; poll++) page.poll('live', 0.1);
+  assert.equal(page.asked.length, 1);
+  page.stop();
+  for (let poll = 0; poll < 9; poll++) page.poll('live', null);
+  assert.equal(page.asked.length, 1);
+  assert.equal(page.view.img.src, 'blank');
+});
+
+test('a camera that stopped sending reads Frozen, one that never sent anything Connecting', () => {
+  const paintState = new Function(section('// "stale" is a camera', 'const zoomPill') + 'return paintState;')();
+  const says = lane => {
+    const node = {classList: {toggle: (_, on) => { node.bad = on; }}};
+    paintState(node, lane);
+    return node.hidden ? '' : node.textContent + (node.bad ? '!' : '');
+  };
+  assert.deepEqual([{state: 'live', frame_age: 0}, {state: 'stale', frame_age: 7.2}, {state: 'stale', frame_age: null},
+    {state: 'connecting', frame_age: null}, {state: 'reconnecting', frame_age: 9}, {state: 'error', frame_age: 9}].map(says),
+  ['', 'Frozen!', 'Connecting…', 'Connecting…', 'Reconnecting…', 'Offline!']);
+});
